@@ -21,7 +21,7 @@ jobs:
             os: ubuntu-22.04
             cross: true
           - target: aarch64-apple-darwin
-            os: macos-14
+            os: macos-15
             cross: false
     runs-on: ${{ matrix.os }}
     steps:
