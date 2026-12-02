@@ -1,0 +1,11 @@
+version: 1
+name: peri-sandbox
+nodes:
+  box-a:
+    ssh: kk@node-a.example
+    command: ["/opt/peri/bin/peri-sandbox"]
+    ports: ["18081:8081"]
+  box-b:
+    ssh: ops@node-b.example
+    command: ["/srv/peri/bin/peri-sandbox"]
+    ports: ["18082:8081"]

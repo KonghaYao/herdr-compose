@@ -1,0 +1,29 @@
+version: 1
+name: herdr-box-demo
+nodes:
+  pclab2:
+    command:
+      - /usr/bin/python3
+      - -c
+      - |
+        import http.server, json
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                body = json.dumps({
+                    "service": "herdr-box-demo",
+                    "node": "pclab2",
+                    "path": self.path,
+                }).encode()
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, *args):
+                pass
+
+        http.server.ThreadingHTTPServer(("127.0.0.1", 19081), Handler).serve_forever()
+    ports:
+      - "18081:19081"

@@ -1,0 +1,4 @@
+5896d4264814cf57d51e4fb821991ad79539e893716d8cf0048bed3c6b14ffbb  bin/linux-amd64/herdr-box
+48cbb462e7baa3ecea31225c1ef17dd8869a309b80ec01a358b430c29c0630ce  bin/linux-arm64/herdr-box
+061e636241cd26064f018203dd62d6aed565c4672178cd27a738cffe216bf9b4  bin/macos-amd64/herdr-box
+f6f01a0346a7fca25cd81a28c401b9ba9ff5f5fe4be687b90894daa7d4bb29f0  bin/macos-arm64/herdr-box

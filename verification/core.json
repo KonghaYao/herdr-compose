@@ -1,0 +1,160 @@
+{
+  "result": "PASS",
+  "guest_network": "QEMU -nic none; guest loopback only",
+  "box_binary": "bin/linux-amd64/herdr-box",
+  "box_sha256": "5896d4264814cf57d51e4fb821991ad79539e893716d8cf0048bed3c6b14ffbb",
+  "core_binary": "bin/linux-amd64/hc",
+  "core_sha256": "b8a6ed378e1c8be04452aa23cf12ddec87f1479627d6b4f9ed7ab65abe8f619f",
+  "log": "core.log",
+  "assertion_markers": [
+    "VM_SSH_PASSWORD_ONBOARD_PASS",
+    "VM_SSH_PUBLIC_ONLY_DIRECT_AND_ALIAS_PASS",
+    "VM_SSH_PASSWORD_ONBOARD_IDEMPOTENCE_PASS",
+    "VM_COLD_BOOTSTRAP_PASS",
+    "VM_COLD_BOOTSTRAP_INSTALLED=node-a",
+    "VM_COLD_BOOTSTRAP_INSTALLED=node-b",
+    "VM_VIEWER_CONTENT_PASS",
+    "BOX_RESTART=REMOTE_SERVICES_SURVIVED_SUPERVISOR_SIGTERM",
+    "BOX_RESTART=ORIGINAL_ADDRESSES_PIDS_AND_MAPPINGS_RESTORED",
+    "VM_IDENTITY_ADDRESS_SLOT_ASSERTIONS_PASS",
+    "VM_RECOVERY_PASS",
+    "VM_DOWN_PASS",
+    "VM_ARTIFACT_UPLOAD_AND_RUN_PASS",
+    "VM_ARTIFACT_PRESERVED_AFTER_DOWN_PASS",
+    "VM_RESULT=PASS"
+  ],
+  "machines": [
+    {
+      "host": "none-",
+      "id": "aef02dbd253474022e1a58f2ff59f471",
+      "keeps_running_after_logout": null,
+      "logout_linger_user": null,
+      "name": "node-a",
+      "session": null,
+      "state": "connected",
+      "target": "node-a",
+      "temporary": false,
+      "version": "0.1.22",
+      "via": false
+    },
+    {
+      "host": "none-",
+      "id": "6ba6194e7519ec980eff88373523546e",
+      "keeps_running_after_logout": null,
+      "logout_linger_user": null,
+      "name": "node-b",
+      "session": null,
+      "state": "connected",
+      "target": "node-b",
+      "temporary": false,
+      "version": "0.1.22",
+      "via": false
+    }
+  ],
+  "before": [
+    {
+      "slot": 1,
+      "node": "node-a",
+      "terminal": "node-a/t1",
+      "state": "live",
+      "ports": [
+        {
+          "local": 18081,
+          "remote": 8081
+        }
+      ]
+    },
+    {
+      "slot": 2,
+      "node": "node-b",
+      "terminal": "node-b/t1",
+      "state": "live",
+      "ports": [
+        {
+          "local": 18082,
+          "remote": 8082
+        }
+      ]
+    }
+  ],
+  "after_box_restart": [
+    {
+      "slot": 1,
+      "node": "node-a",
+      "terminal": "node-a/t1",
+      "state": "live",
+      "ports": [
+        {
+          "local": 18081,
+          "remote": 8081
+        }
+      ]
+    },
+    {
+      "slot": 2,
+      "node": "node-b",
+      "terminal": "node-b/t1",
+      "state": "live",
+      "ports": [
+        {
+          "local": 18082,
+          "remote": 8082
+        }
+      ]
+    }
+  ],
+  "after_service_recovery": [
+    {
+      "slot": 1,
+      "node": "node-a",
+      "terminal": "node-a/t2",
+      "state": "live",
+      "ports": [
+        {
+          "local": 18081,
+          "remote": 8081
+        }
+      ]
+    },
+    {
+      "slot": 2,
+      "node": "node-b",
+      "terminal": "node-b/t1",
+      "state": "live",
+      "ports": [
+        {
+          "local": 18082,
+          "remote": 8082
+        }
+      ]
+    }
+  ],
+  "payload_lines": [
+    "ALPHA pid=697",
+    "BETA pid=805",
+    "ALPHA pid=697",
+    "BETA pid=805",
+    "ALPHA pid=1041",
+    "ARTIFACT pid=1275",
+    "ALPHA pid=697",
+    "BETA pid=805"
+  ],
+  "processes": {
+    "node-a": {
+      "original_pid": 697,
+      "after_box_restart_pid": 697,
+      "after_service_recovery_pid": 1041
+    },
+    "node-b": {
+      "original_pid": 805,
+      "after_box_restart_pid": 805,
+      "after_service_recovery_pid": 805
+    },
+    "artifact_pid": 1275
+  },
+  "cold_bootstrap": {
+    "both_remotes_had_no_accessible_core_before_up": true,
+    "single_up_installed_both_remote_cores": true,
+    "installed_core_sha256": "b8a6ed378e1c8be04452aa23cf12ddec87f1479627d6b4f9ed7ab65abe8f619f"
+  }
+}

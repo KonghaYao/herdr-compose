@@ -1,0 +1,46 @@
+{
+  "spaces": [
+    {
+      "id": "4ef54371-dd21-47a0-8b28-e85ee4d895eb",
+      "name": "herdr-box",
+      "folder": "/root/project",
+      "machine": null,
+      "active": true,
+      "tabs": [
+        {
+          "id": "f7af1c3c-1a4e-41c1-80f7-883e86e53ba6",
+          "name": "01 node-a",
+          "active": true,
+          "settled": false,
+          "terminals": [
+            {
+              "terminal": "t1",
+              "pane": "p4e90007c13e4e6b5147d9a95b67f8958",
+              "status": null,
+              "app": null,
+              "name": null,
+              "sub_agents": []
+            }
+          ]
+        },
+        {
+          "id": "0f545c77-fed6-4b87-87d3-6a529965f8da",
+          "name": "02 node-b",
+          "active": false,
+          "settled": false,
+          "terminals": [
+            {
+              "terminal": "t2",
+              "pane": "p8c42c62f108bc3c68aa698c2ffcb4405",
+              "status": null,
+              "app": null,
+              "name": null,
+              "sub_agents": []
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "recent": []
+}

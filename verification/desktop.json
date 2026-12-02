@@ -1,0 +1,38 @@
+{
+  "result": "PASS",
+  "environment": "isolated offline Linux QEMU TCG guest, Xvfb :99, Mesa lavapipe software Vulkan",
+  "app_version": "0.1.18",
+  "app_package_sha256": "8a11edd79dd40b349f7286cf51910b62e21136daf8f03005a9fd2c4dc5830f83",
+  "core_version": "0.1.22",
+  "box_sha256": "5896d4264814cf57d51e4fb821991ad79539e893716d8cf0048bed3c6b14ffbb",
+  "launch_order": [
+    "real local SSH nodes and remote Herdr services",
+    "herdr-box up completes",
+    "Herdr App launches",
+    "supervisor applies explicit display names"
+  ],
+  "space": {
+    "name": "herdr-box",
+    "machine": null,
+    "tabs": [
+      {
+        "name": "01 node-a",
+        "terminals": [
+          "t1"
+        ]
+      },
+      {
+        "name": "02 node-b",
+        "terminals": [
+          "t2"
+        ]
+      }
+    ]
+  },
+  "screenshot_sha256": "0f84ffb5078894e9f1ab11b16f1421b9978e9065080ac7d03f42dc0bfc8e12d8",
+  "limits": [
+    "Software Vulkan can exceed App IPC timeout during initial hydration.",
+    "First-run welcome overlay covers most terminal content; tab names and local space remain visible."
+  ],
+  "visual_check": "Screenshot visibly shows herdr-box sidebar, top tabs 01 node-a and 02 node-b, and ALPHA terminal output behind first-run welcome overlay."
+}

@@ -1,0 +1,949 @@
+SeaBIOS (version 1.16.3-debian-1.16.3-2)
+Booting from ROM..+ echo SHIPPING_BINARY_SHA256
+SHIPPING_BINARY_SHA256
++ sha256sum /root/controller-bin/herdr-box
+5896d4264814cf57d51e4fb821991ad79539e893716d8cf0048bed3c6b14ffbb  /root/controller-bin/herdr-box
++ echo CORE_BINARY_SHA256
+CORE_BINARY_SHA256
++ sha256sum /root/controller-bin/hc
+b8a6ed378e1c8be04452aa23cf12ddec87f1479627d6b4f9ed7ab65abe8f619f  /root/controller-bin/hc
++ ssh-keygen -q -t ed25519 -N  -f /etc/ssh/ssh_host_ed25519_key
++ ssh-keygen -q -t ed25519 -N  -f /root/.ssh/id_ed25519
++ cp /root/.ssh/id_ed25519.pub /home/a/.ssh/authorized_keys
++ chown -R a:a /home/a
++ chmod 700 /home/a/.ssh
++ chmod 600 /home/a/.ssh/authorized_keys
++ cp /root/.ssh/id_ed25519.pub /home/b/.ssh/authorized_keys
++ chown -R b:b /home/b
++ chmod 700 /home/b/.ssh
++ chmod 600 /home/b/.ssh/authorized_keys
++ /usr/sbin/sshd -E /tmp/sshd.log
++ ssh-keyscan -p 2222 127.0.0.1
++ cat
++ chmod 600 /root/.ssh/config
++ ssh -o 'BatchMode=yes' node-a 'set -e; id; if command -v hc || command -v herdr-core || test -e ~/.local/bin/herdr-core || test -e ~/.local/bin/hc; then exit 1; fi; test ! -x /root/controller-bin/hc'
+uid=1000(a) gid=1000(a) groups=1000(a)
++ ssh -o 'BatchMode=yes' node-b 'set -e; id; if command -v hc || command -v herdr-core || test -e ~/.local/bin/herdr-core || test -e ~/.local/bin/hc; then exit 1; fi; test ! -x /root/controller-bin/hc'
+uid=1001(b) gid=1001(b) groups=1001(b)
++ echo VM_SSH_READY
+VM_SSH_READY
++ '[' -e /ssh-only ]
++ sh /usr/local/bin/ssh-onboard-smoke.sh
+chpasswd: password for 'ssh-onboard' changed
+ssh-onboard@127.0.0.1: Permission denied (publickey,password).
+
+Generating public/private ed25519 key pair.
+Your identification has been saved in /root/.ssh/id_ed25519_password-onboard
+Your public key has been saved in /root/.ssh/id_ed25519_password-onboard.pub
+The key fingerprint is:
+SHA256:vEDrvhfS+vZTV2EcgYC1CKFES1+XPTAXqS34YMo5ZS0 password-onboard
+The key's randomart image is:
++--[ED25519 256]--+
+|    .+ o..o*=o=oo|
+|    o + o.o.+= + |
+|     o.. .o.o o .|
+|     . o E + .  .|
+|      +.S + .  . |
+|     ..*o. .. .  |
+|      .oo. . .   |
+|     .. o .      |
+|      o=....     |
++----[SHA256]-----+
+ssh-onboard@127.0.0.1: Permission denied (publickey,password).
+
+SSH ready: ssh password-onboard
+SSH ready: ssh password-onboard
+VM_SSH_PASSWORD_ONBOARD_PASS
+VM_SSH_PUBLIC_ONLY_DIRECT_AND_ALIAS_PASS
+VM_SSH_PASSWORD_ONBOARD_IDEMPOTENCE_PASS
+Accepted password for ssh-onboard from 127.0.0.1 port 39114 ssh2
+
+Accepted publickey for ssh-onboard from 127.0.0.1 port 39126 ssh2: ED25519 SHA256:vEDrvhfS+vZTV2EcgYC1CKFES1+XPTAXqS34YMo5ZS0
+
+Accepted publickey for ssh-onboard from 127.0.0.1 port 39136 ssh2: ED25519 SHA256:vEDrvhfS+vZTV2EcgYC1CKFES1+XPTAXqS34YMo5ZS0
+
+Accepted publickey for ssh-onboard from 127.0.0.1 port 39142 ssh2: ED25519 SHA256:vEDrvhfS+vZTV2EcgYC1CKFES1+XPTAXqS34YMo5ZS0
+
+Accepted publickey for ssh-onboard from 127.0.0.1 port 39144 ssh2: ED25519 SHA256:vEDrvhfS+vZTV2EcgYC1CKFES1+XPTAXqS34YMo5ZS0
+
+Accepted publickey for ssh-onboard from 127.0.0.1 port 39156 ssh2: ED25519 SHA256:vEDrvhfS+vZTV2EcgYC1CKFES1+XPTAXqS34YMo5ZS0
+
+Accepted publickey for ssh-onboard from 127.0.0.1 port 39170 ssh2: ED25519 SHA256:vEDrvhfS+vZTV2EcgYC1CKFES1+XPTAXqS34YMo5ZS0
+
+Accepted publickey for ssh-onboard from 127.0.0.1 port 39178 ssh2: ED25519 SHA256:vEDrvhfS+vZTV2EcgYC1CKFES1+XPTAXqS34YMo5ZS0
+
+Accepted publickey for ssh-onboard from 127.0.0.1 port 39186 ssh2: ED25519 SHA256:vEDrvhfS+vZTV2EcgYC1CKFES1+XPTAXqS34YMo5ZS0
+
++ mkdir -p /root/project
++ cd /root/project
++ cat
++ echo VM_COLD_BOOTSTRAP_BOTH_REMOTES_NO_HC_BEFORE_UP
+VM_COLD_BOOTSTRAP_BOTH_REMOTES_NO_HC_BEFORE_UP
++ herdr-box up
+TAB  NODE    STATE  TERMINAL   LOCAL -> REMOTE
+01   node-a  live   node-a/t1  127.0.0.1:18081 -> :8081
+02   node-b  live   node-b/t1  127.0.0.1:18082 -> :8082
++ ssh node-a 'set -e; test -x ~/.local/bin/herdr-core; test -x ~/.local/bin/hc; ~/.local/bin/herdr-core --version; sha256sum ~/.local/bin/herdr-core'
++ cat /tmp/node-a-installed-core
+hc 0.1.22
+b8a6ed378e1c8be04452aa23cf12ddec87f1479627d6b4f9ed7ab65abe8f619f  /home/a/.local/bin/herdr-core
++ sha256sum /root/controller-bin/hc
++ cut -d ' ' -f 1
++ local_core_sha=b8a6ed378e1c8be04452aa23cf12ddec87f1479627d6b4f9ed7ab65abe8f619f
++ grep b8a6ed378e1c8be04452aa23cf12ddec87f1479627d6b4f9ed7ab65abe8f619f /tmp/node-a-installed-core
+b8a6ed378e1c8be04452aa23cf12ddec87f1479627d6b4f9ed7ab65abe8f619f  /home/a/.local/bin/herdr-core
++ echo 'VM_COLD_BOOTSTRAP_INSTALLED=node-a'
+VM_COLD_BOOTSTRAP_INSTALLED=node-a
++ ssh node-b 'set -e; test -x ~/.local/bin/herdr-core; test -x ~/.local/bin/hc; ~/.local/bin/herdr-core --version; sha256sum ~/.local/bin/herdr-core'
++ cat /tmp/node-b-installed-core
+hc 0.1.22
+b8a6ed378e1c8be04452aa23cf12ddec87f1479627d6b4f9ed7ab65abe8f619f  /home/b/.local/bin/herdr-core
++ sha256sum /root/controller-bin/hc
++ cut -d ' ' -f 1
++ local_core_sha=b8a6ed378e1c8be04452aa23cf12ddec87f1479627d6b4f9ed7ab65abe8f619f
++ grep b8a6ed378e1c8be04452aa23cf12ddec87f1479627d6b4f9ed7ab65abe8f619f /tmp/node-b-installed-core
+b8a6ed378e1c8be04452aa23cf12ddec87f1479627d6b4f9ed7ab65abe8f619f  /home/b/.local/bin/herdr-core
++ echo 'VM_COLD_BOOTSTRAP_INSTALLED=node-b'
+VM_COLD_BOOTSTRAP_INSTALLED=node-b
++ echo VM_COLD_BOOTSTRAP_PASS
+VM_COLD_BOOTSTRAP_PASS
++ wget -qO /tmp/a1 http://127.0.0.1:18081/
++ wget -qO /tmp/b1 http://127.0.0.1:18082/
++ break
++ grep ALPHA /tmp/a1
+ALPHA pid=697
++ grep BETA /tmp/b1
+BETA pid=805
++ herdr-box service list --json
++ echo VM_STATE_BEFORE
+VM_STATE_BEFORE
++ cat /tmp/state-before.json
+[{"slot":1,"node":"node-a","terminal":"node-a/t1","state":"live","ports":[{"local":18081,"remote":8081}]},{"slot":2,"node":"node-b","terminal":"node-b/t1","state":"live","ports":[{"local":18082,"remote":8082}]}]
++ hc --json machine ls
++ cat /tmp/machines.json
+{"machines":[{"host":"none-","id":"aef02dbd253474022e1a58f2ff59f471","keeps_running_after_logout":null,"logout_linger_user":null,"name":"node-a","session":null,"state":"connected","target":"node-a","temporary":false,"version":"0.1.22","via":false},{"host":"none-","id":"6ba6194e7519ec980eff88373523546e","keeps_running_after_logout":null,"logout_linger_user":null,"name":"node-b","session":null,"state":"connected","target":"node-b","temporary":false,"version":"0.1.22","via":false}]}
++ hc --json ls
++ cat /tmp/terminals-before.json
+{"hidden_finished":0,"machines":[{"name":"node-a","state":"connected"},{"name":"node-b","state":"connected"}],"terminals":[{"address":"t1","agent":"hc","cwd":"/root/project","state":"live","turn":0},{"address":"t2","agent":"hc","cwd":"/root/project","state":"live","turn":0},{"address":"node-a/t1","agent":"payload-service","cwd":"/home/a","state":"live","turn":0},{"address":"node-b/t1","agent":"payload-service","cwd":"/home/b","state":"live","turn":0}]}
++ hc read t1
++ hc read t2
++ grep ALPHA /tmp/view-a
+ALPHA pid=697
++ grep BETA /tmp/view-b
+BETA pid=805
++ echo VM_VIEWER_CONTENT_PASS
+VM_VIEWER_CONTENT_PASS
++ sed -n 's/.*"pid":\([0-9]*\).*/\1/p' /root/.local/state/herdr-box/supervisor.json
++ supervisor_pid=827
++ kill -TERM 827
++ sleep 1
++ wget -T 2 -qO /tmp/closed-a http://127.0.0.1:18081/
+wget: can't connect to remote host (127.0.0.1): Connection refused
++ wget -T 2 -qO /tmp/closed-b http://127.0.0.1:18082/
+wget: can't connect to remote host (127.0.0.1): Connection refused
++ ssh node-a '/bin/busybox wget -qO- http://127.0.0.1:8081/'
++ ssh node-b '/bin/busybox wget -qO- http://127.0.0.1:8082/'
++ cmp /tmp/a1 /tmp/a-without-box
++ cmp /tmp/b1 /tmp/b-without-box
++ echo 'BOX_RESTART=REMOTE_SERVICES_SURVIVED_SUPERVISOR_SIGTERM'
+BOX_RESTART=REMOTE_SERVICES_SURVIVED_SUPERVISOR_SIGTERM
++ herdr-box up
+TAB  NODE    STATE  TERMINAL   LOCAL -> REMOTE
+01   node-a  live   node-a/t1  127.0.0.1:18081 -> :8081
+02   node-b  live   node-b/t1  127.0.0.1:18082 -> :8082
++ wget -qO /tmp/a2 http://127.0.0.1:18081/
++ wget -qO /tmp/b2 http://127.0.0.1:18082/
++ cmp /tmp/a1 /tmp/a2
++ cmp /tmp/b1 /tmp/b2
++ ssh node-a 'wc -l < ~/starts'
++ test 1 '=' 1
++ ssh node-b 'wc -l < ~/starts'
++ test 1 '=' 1
++ herdr-box service list --json
++ cmp /tmp/state-before.json /tmp/state-repeat.json
++ echo VM_STATE_REPEAT
+VM_STATE_REPEAT
++ cat /tmp/state-repeat.json
+[{"slot":1,"node":"node-a","terminal":"node-a/t1","state":"live","ports":[{"local":18081,"remote":8081}]},{"slot":2,"node":"node-b","terminal":"node-b/t1","state":"live","ports":[{"local":18082,"remote":8082}]}]
++ echo 'BOX_RESTART=ORIGINAL_ADDRESSES_PIDS_AND_MAPPINGS_RESTORED'
+BOX_RESTART=ORIGINAL_ADDRESSES_PIDS_AND_MAPPINGS_RESTORED
++ echo VM_IDEMPOTENCE_PASS
+VM_IDEMPOTENCE_PASS
++ sed 's/.*pid=//' /tmp/a1
++ pid=697
++ ssh node-a 'kill 697'
++ sleep 1
++ herdr-box up
+TAB  NODE    STATE  TERMINAL   LOCAL -> REMOTE
+01   node-a  live   node-a/t2  127.0.0.1:18081 -> :8081
+02   node-b  live   node-b/t1  127.0.0.1:18082 -> :8082
++ wget -qO /tmp/a3 http://127.0.0.1:18081/
++ wget -qO /tmp/b3 http://127.0.0.1:18082/
++ grep ALPHA /tmp/a3
+ALPHA pid=1041
++ cmp -s /tmp/a1 /tmp/a3
++ cmp /tmp/b1 /tmp/b3
++ ssh node-a 'wc -l < ~/starts'
++ test 2 '=' 2
++ ssh node-b 'wc -l < ~/starts'
++ test 1 '=' 1
++ herdr-box service list --json
++ echo VM_STATE_RECOVERY
+VM_STATE_RECOVERY
++ cat /tmp/state-recovery.json
+[{"slot":1,"node":"node-a","terminal":"node-a/t2","state":"live","ports":[{"local":18081,"remote":8081}]},{"slot":2,"node":"node-b","terminal":"node-b/t1","state":"live","ports":[{"local":18082,"remote":8082}]}]
++ check-evidence
+VM_IDENTITY_ADDRESS_SLOT_ASSERTIONS_PASS
++ echo VM_RECOVERY_PASS
+VM_RECOVERY_PASS
++ herdr-box service list
+TAB  NODE    STATE  TERMINAL   LOCAL -> REMOTE
+01   node-a  live   node-a/t2  127.0.0.1:18081 -> :8081
+02   node-b  live   node-b/t1  127.0.0.1:18082 -> :8082
++ ssh node-a 'echo persistent > ~/persisted-data'
++ herdr-box down
+Stopped vm-smoke
++ ssh node-a 'cat ~/persisted-data'
++ test persistent '=' persistent
++ wget -T 2 -qO /tmp/noa http://127.0.0.1:18081/
+wget: can't connect to remote host (127.0.0.1): Connection refused
++ wget -T 2 -qO /tmp/nob http://127.0.0.1:18082/
+wget: can't connect to remote host (127.0.0.1): Connection refused
++ sed 's/.*pid=//' /tmp/a3
++ ssh node-a 'kill -0 1041'
+sh: can't kill pid 1041: No such process
++ sed 's/.*pid=//' /tmp/b3
++ ssh node-b 'kill -0 805'
+sh: can't kill pid 805: No such process
++ echo VM_DOWN_PASS
+VM_DOWN_PASS
++ mkdir -p /root/artifact-project/package/bin
++ cp /usr/local/bin/payload-service /root/artifact-project/package/bin/uploaded-service
++ cd /root/artifact-project
++ tar -czf payload.tgz -C package bin
++ sha256sum payload.tgz
++ cut -d ' ' -f 1
++ artifact_sha=dd90fea4075a4ff67a58f2acf50fbcb45d4048095fd8dbaed879fa322ac4b350
++ cat
++ ssh node-a 'test -d ~/.herdr-box/artifacts'
++ herdr-box up
+TAB  NODE    STATE  TERMINAL   LOCAL -> REMOTE
+03   node-a  live   node-a/t3  127.0.0.1:18083 -> :8083
++ wget -qO /tmp/artifact http://127.0.0.1:18083/
++ grep ARTIFACT /tmp/artifact
+ARTIFACT pid=1275
++ ssh node-a 'find ~/.herdr-box/artifacts -name .complete | grep .'
+/home/a/.herdr-box/artifacts/dd90fea4075a4ff67a58f2acf50fbcb45d4048095fd8dbaed879fa322ac4b350/.complete
++ echo VM_ARTIFACT_UPLOAD_AND_RUN_PASS
+VM_ARTIFACT_UPLOAD_AND_RUN_PASS
++ herdr-box down
+Stopped vm-artifact
++ wget -T 2 -qO /tmp/no-artifact http://127.0.0.1:18083/
+wget: can't connect to remote host (127.0.0.1): Connection refused
++ ssh node-a 'find ~/.herdr-box/artifacts -name .complete | grep .'
+/home/a/.herdr-box/artifacts/dd90fea4075a4ff67a58f2acf50fbcb45d4048095fd8dbaed879fa322ac4b350/.complete
++ echo VM_ARTIFACT_PRESERVED_AFTER_DOWN_PASS
+VM_ARTIFACT_PRESERVED_AFTER_DOWN_PASS
++ trap - EXIT
++ finish PASS
++ set +e
++ echo 'VM_RESULT=PASS'
+VM_RESULT=PASS
++ echo '--- Core and SSH logs ---'
+--- Core and SSH logs ---
++ hc --json ls --all
+{"hidden_finished":0,"machines":[{"name":"node-a","state":"connected"},{"name":"node-b","state":"connected"}],"terminals":[{"address":"t1","agent":"hc","cwd":"/root/project","exit_code":0,"reason":"exited","state":"finished","turn":0},{"address":"t2","agent":"hc","cwd":"/root/project","exit_code":0,"reason":"killed","state":"finished","turn":0},{"address":"t3","agent":"hc","cwd":"/root/project","exit_code":0,"reason":"killed","state":"finished","turn":0},{"address":"t4","agent":"hc","cwd":"/root/project","exit_code":0,"reason":"killed","state":"finished","turn":0},{"address":"node-a/t1","agent":"payload-service","cwd":"/home/a","reason":"exited","signal":15,"state":"finished","turn":0},{"address":"node-a/t2","agent":"payload-service","cwd":"/home/a","reason":"killed","signal":1,"state":"finished","turn":0},{"address":"node-a/t3","agent":"uploaded-service","cwd":"/home/a/.herdr-box/artifacts/dd90fea4075a4ff67a58f2acf50fbcb45d4048095fd8dbaed879fa322ac4b350","reason":"killed","signal":1,"state":"finished","turn":0},{"address":"node-b/t1","agent":"payload-service","cwd":"/home/b","reason":"killed","signal":1,"state":"finished","turn":0}]}
++ hc read node-a/t1
+ALPHA pid=697
++ hc read node-b/t1
+BETA pid=805
++ cat /tmp/sshd.log
+Server listening on 127.0.0.1 port 2222.
+
+Connection from 127.0.0.1 port 45066 on 127.0.0.1 port 2222 rdomain ""
+
+Connection from 127.0.0.1 port 45056 on 127.0.0.1 port 2222 rdomain ""
+
+Connection from 127.0.0.1 port 45058 on 127.0.0.1 port 2222 rdomain ""
+
+Connection from 127.0.0.1 port 45082 on 127.0.0.1 port 2222 rdomain ""
+
+Connection from 127.0.0.1 port 45096 on 127.0.0.1 port 2222 rdomain ""
+
+Unable to negotiate with 127.0.0.1 port 45056: no matching host key type found. Their offer: rsa-sha2-512,rsa-sha2-256,ssh-rsa [preauth]
+
+srclimit_penalise: ipv4: new 127.0.0.1/32 deferred penalty of 1 seconds for penalty: connections without attempting authentication
+
+Unable to negotiate with 127.0.0.1 port 45058: no matching host key type found. Their offer: ecdsa-sha2-nistp256,ecdsa-sha2-nistp384,ecdsa-sha2-nistp521 [preauth]
+
+Connection closed by 127.0.0.1 port 45066 [preauth]
+
+Unable to negotiate with 127.0.0.1 port 45082: no matching host key type found. Their offer: sk-ecdsa-sha2-nistp256@openssh.com [preauth]
+
+Unable to negotiate with 127.0.0.1 port 45096: no matching host key type found. Their offer: sk-ssh-ed25519@openssh.com [preauth]
+
+Connection from 127.0.0.1 port 45112 on 127.0.0.1 port 2222 rdomain ""
+
+Accepted key ED25519 SHA256:sh1ipmD8pIypTb6cT+WzL5Tp6tTspdpQl5PJcae8T+k found at /home/a/.ssh/authorized_keys:1
+
+Postponed publickey for a from 127.0.0.1 port 45112 ssh2 [preauth]
+
+Accepted key ED25519 SHA256:sh1ipmD8pIypTb6cT+WzL5Tp6tTspdpQl5PJcae8T+k found at /home/a/.ssh/authorized_keys:1
+
+Accepted publickey for a from 127.0.0.1 port 45112 ssh2: ED25519 SHA256:sh1ipmD8pIypTb6cT+WzL5Tp6tTspdpQl5PJcae8T+k
+
+User child is on pid 471
+
+Starting session: command for a from 127.0.0.1 port 45112 id 0
+
+Close session: user a from 127.0.0.1 port 45112 id 0
+
+Received disconnect from 127.0.0.1 port 45112:11: disconnected by user
+
+Disconnected from user a 127.0.0.1 port 45112
+
+Connection from 127.0.0.1 port 45128 on 127.0.0.1 port 2222 rdomain ""
+
+Accepted key ED25519 SHA256:sh1ipmD8pIypTb6cT+WzL5Tp6tTspdpQl5PJcae8T+k found at /home/b/.ssh/authorized_keys:1
+
+Postponed publickey for b from 127.0.0.1 port 45128 ssh2 [preauth]
+
+Accepted key ED25519 SHA256:sh1ipmD8pIypTb6cT+WzL5Tp6tTspdpQl5PJcae8T+k found at /home/b/.ssh/authorized_keys:1
+
+Accepted publickey for b from 127.0.0.1 port 45128 ssh2: ED25519 SHA256:sh1ipmD8pIypTb6cT+WzL5Tp6tTspdpQl5PJcae8T+k
+
+User child is on pid 477
+
+Starting session: command for b from 127.0.0.1 port 45128 id 0
+
+Close session: user b from 127.0.0.1 port 45128 id 0
+
+Received disconnect from 127.0.0.1 port 45128:11: disconnected by user
+
+Disconnected from user b 127.0.0.1 port 45128
+
+Connection from 127.0.0.1 port 45142 on 127.0.0.1 port 2222 rdomain ""
+
+Accepted key ED25519 SHA256:sh1ipmD8pIypTb6cT+WzL5Tp6tTspdpQl5PJcae8T+k found at /home/a/.ssh/authorized_keys:1
+
+Postponed publickey for a from 127.0.0.1 port 45142 ssh2 [preauth]
+
+Accepted key ED25519 SHA256:sh1ipmD8pIypTb6cT+WzL5Tp6tTspdpQl5PJcae8T+k found at /home/a/.ssh/authorized_keys:1
+
+Accepted publickey for a from 127.0.0.1 port 45142 ssh2: ED25519 SHA256:sh1ipmD8pIypTb6cT+WzL5Tp6tTspdpQl5PJcae8T+k
+
+User child is on pid 622
+
+Starting session: command for a from 127.0.0.1 port 45142 id 0
+
+Close session: user a from 127.0.0.1 port 45142 id 0
+
+Received disconnect from 127.0.0.1 port 45142:11: disconnected by user
+
+Disconnected from user a 127.0.0.1 port 45142
+
+Connection from 127.0.0.1 port 45152 on 127.0.0.1 port 2222 rdomain ""
+
+Accepted key ED25519 SHA256:sh1ipmD8pIypTb6cT+WzL5Tp6tTspdpQl5PJcae8T+k found at /home/a/.ssh/authorized_keys:1
+
+Postponed publickey for a from 127.0.0.1 port 45152 ssh2 [preauth]
+
+Accepted key ED25519 SHA256:sh1ipmD8pIypTb6cT+WzL5Tp6tTspdpQl5PJcae8T+k found at /home/a/.ssh/authorized_keys:1
+
+Accepted publickey for a from 127.0.0.1 port 45152 ssh2: ED25519 SHA256:sh1ipmD8pIypTb6cT+WzL5Tp6tTspdpQl5PJcae8T+k
+
+User child is on pid 630
+
+Starting session: command for a from 127.0.0.1 port 45152 id 0
+
+Received disconnect from 127.0.0.1 port 45152:11: disconnected by user
+
+Disconnected from user a 127.0.0.1 port 45152
+
+Connection from 127.0.0.1 port 45164 on 127.0.0.1 port 2222 rdomain ""
+
+Accepted key ED25519 SHA256:sh1ipmD8pIypTb6cT+WzL5Tp6tTspdpQl5PJcae8T+k found at /home/a/.ssh/authorized_keys:1
+
+Postponed publickey for a from 127.0.0.1 port 45164 ssh2 [preauth]
+
+Accepted key ED25519 SHA256:sh1ipmD8pIypTb6cT+WzL5Tp6tTspdpQl5PJcae8T+k found at /home/a/.ssh/authorized_keys:1
+
+Accepted publickey for a from 127.0.0.1 port 45164 ssh2: ED25519 SHA256:sh1ipmD8pIypTb6cT+WzL5Tp6tTspdpQl5PJcae8T+k
+
+User child is on pid 637
+
+Starting session: command for a from 127.0.0.1 port 45164 id 0
+
+Received disconnect from 127.0.0.1 port 45164:11: disconnected by user
+
+Disconnected from user a 127.0.0.1 port 45164
+
+Connection from 127.0.0.1 port 45168 on 127.0.0.1 port 2222 rdomain ""
+
+Accepted key ED25519 SHA256:sh1ipmD8pIypTb6cT+WzL5Tp6tTspdpQl5PJcae8T+k found at /home/a/.ssh/authorized_keys:1
+
+Postponed publickey for a from 127.0.0.1 port 45168 ssh2 [preauth]
+
+Accepted key ED25519 SHA256:sh1ipmD8pIypTb6cT+WzL5Tp6tTspdpQl5PJcae8T+k found at /home/a/.ssh/authorized_keys:1
+
+Accepted publickey for a from 127.0.0.1 port 45168 ssh2: ED25519 SHA256:sh1ipmD8pIypTb6cT+WzL5Tp6tTspdpQl5PJcae8T+k
+
+User child is on pid 643
+
+Starting session: command for a from 127.0.0.1 port 45168 id 0
+
+Close session: user a from 127.0.0.1 port 45168 id 0
+
+Received disconnect from 127.0.0.1 port 45168:11: disconnected by user
+
+Disconnected from user a 127.0.0.1 port 45168
+
+Connection from 127.0.0.1 port 60292 on 127.0.0.1 port 2222 rdomain ""
+
+Accepted key ED25519 SHA256:sh1ipmD8pIypTb6cT+WzL5Tp6tTspdpQl5PJcae8T+k found at /home/a/.ssh/authorized_keys:1
+
+Postponed publickey for a from 127.0.0.1 port 60292 ssh2 [preauth]
+
+Accepted key ED25519 SHA256:sh1ipmD8pIypTb6cT+WzL5Tp6tTspdpQl5PJcae8T+k found at /home/a/.ssh/authorized_keys:1
+
+Accepted publickey for a from 127.0.0.1 port 60292 ssh2: ED25519 SHA256:sh1ipmD8pIypTb6cT+WzL5Tp6tTspdpQl5PJcae8T+k
+
+User child is on pid 662
+
+Starting session: command for a from 127.0.0.1 port 60292 id 0
+
+Connection closed by 127.0.0.1 port 60292
+
+Close session: user a from 127.0.0.1 port 60292 id 0
+
+Transferred: sent 4260, received 3716 bytes
+
+Closing connection to 127.0.0.1 port 60292
+
+Connection from 127.0.0.1 port 60294 on 127.0.0.1 port 2222 rdomain ""
+
+Accepted key ED25519 SHA256:sh1ipmD8pIypTb6cT+WzL5Tp6tTspdpQl5PJcae8T+k found at /home/a/.ssh/authorized_keys:1
+
+Postponed publickey for a from 127.0.0.1 port 60294 ssh2 [preauth]
+
+Accepted key ED25519 SHA256:sh1ipmD8pIypTb6cT+WzL5Tp6tTspdpQl5PJcae8T+k found at /home/a/.ssh/authorized_keys:1
+
+Accepted publickey for a from 127.0.0.1 port 60294 ssh2: ED25519 SHA256:sh1ipmD8pIypTb6cT+WzL5Tp6tTspdpQl5PJcae8T+k
+
+User child is on pid 674
+
+Starting session: command for a from 127.0.0.1 port 60294 id 0
+
+Connection from 127.0.0.1 port 60306 on 127.0.0.1 port 2222 rdomain ""
+
+Accepted key ED25519 SHA256:sh1ipmD8pIypTb6cT+WzL5Tp6tTspdpQl5PJcae8T+k found at /home/b/.ssh/authorized_keys:1
+
+Postponed publickey for b from 127.0.0.1 port 60306 ssh2 [preauth]
+
+Accepted key ED25519 SHA256:sh1ipmD8pIypTb6cT+WzL5Tp6tTspdpQl5PJcae8T+k found at /home/b/.ssh/authorized_keys:1
+
+Accepted publickey for b from 127.0.0.1 port 60306 ssh2: ED25519 SHA256:sh1ipmD8pIypTb6cT+WzL5Tp6tTspdpQl5PJcae8T+k
+
+User child is on pid 730
+
+Starting session: command for b from 127.0.0.1 port 60306 id 0
+
+Close session: user b from 127.0.0.1 port 60306 id 0
+
+Received disconnect from 127.0.0.1 port 60306:11: disconnected by user
+
+Disconnected from user b 127.0.0.1 port 60306
+
+Connection from 127.0.0.1 port 60320 on 127.0.0.1 port 2222 rdomain ""
+
+Accepted key ED25519 SHA256:sh1ipmD8pIypTb6cT+WzL5Tp6tTspdpQl5PJcae8T+k found at /home/b/.ssh/authorized_keys:1
+
+Postponed publickey for b from 127.0.0.1 port 60320 ssh2 [preauth]
+
+Accepted key ED25519 SHA256:sh1ipmD8pIypTb6cT+WzL5Tp6tTspdpQl5PJcae8T+k found at /home/b/.ssh/authorized_keys:1
+
+Accepted publickey for b from 127.0.0.1 port 60320 ssh2: ED25519 SHA256:sh1ipmD8pIypTb6cT+WzL5Tp6tTspdpQl5PJcae8T+k
+
+User child is on pid 738
+
+Starting session: command for b from 127.0.0.1 port 60320 id 0
+
+Close session: user b from 127.0.0.1 port 60320 id 0
+
+Received disconnect from 127.0.0.1 port 60320:11: disconnected by user
+
+Disconnected from user b 127.0.0.1 port 60320
+
+Connection from 127.0.0.1 port 60332 on 127.0.0.1 port 2222 rdomain ""
+
+Accepted key ED25519 SHA256:sh1ipmD8pIypTb6cT+WzL5Tp6tTspdpQl5PJcae8T+k found at /home/b/.ssh/authorized_keys:1
+
+Postponed publickey for b from 127.0.0.1 port 60332 ssh2 [preauth]
+
+Accepted key ED25519 SHA256:sh1ipmD8pIypTb6cT+WzL5Tp6tTspdpQl5PJcae8T+k found at /home/b/.ssh/authorized_keys:1
+
+Accepted publickey for b from 127.0.0.1 port 60332 ssh2: ED25519 SHA256:sh1ipmD8pIypTb6cT+WzL5Tp6tTspdpQl5PJcae8T+k
+
+User child is on pid 745
+
+Starting session: command for b from 127.0.0.1 port 60332 id 0
+
+Close session: user b from 127.0.0.1 port 60332 id 0
+
+Received disconnect from 127.0.0.1 port 60332:11: disconnected by user
+
+Disconnected from user b 127.0.0.1 port 60332
+
+Connection from 127.0.0.1 port 60336 on 127.0.0.1 port 2222 rdomain ""
+
+Accepted key ED25519 SHA256:sh1ipmD8pIypTb6cT+WzL5Tp6tTspdpQl5PJcae8T+k found at /home/b/.ssh/authorized_keys:1
+
+Postponed publickey for b from 127.0.0.1 port 60336 ssh2 [preauth]
+
+Accepted key ED25519 SHA256:sh1ipmD8pIypTb6cT+WzL5Tp6tTspdpQl5PJcae8T+k found at /home/b/.ssh/authorized_keys:1
+
+Accepted publickey for b from 127.0.0.1 port 60336 ssh2: ED25519 SHA256:sh1ipmD8pIypTb6cT+WzL5Tp6tTspdpQl5PJcae8T+k
+
+User child is on pid 751
+
+Starting session: command for b from 127.0.0.1 port 60336 id 0
+
+Close session: user b from 127.0.0.1 port 60336 id 0
+
+Received disconnect from 127.0.0.1 port 60336:11: disconnected by user
+
+Disconnected from user b 127.0.0.1 port 60336
+
+Connection from 127.0.0.1 port 60344 on 127.0.0.1 port 2222 rdomain ""
+
+Accepted key ED25519 SHA256:sh1ipmD8pIypTb6cT+WzL5Tp6tTspdpQl5PJcae8T+k found at /home/b/.ssh/authorized_keys:1
+
+Postponed publickey for b from 127.0.0.1 port 60344 ssh2 [preauth]
+
+Accepted key ED25519 SHA256:sh1ipmD8pIypTb6cT+WzL5Tp6tTspdpQl5PJcae8T+k found at /home/b/.ssh/authorized_keys:1
+
+Accepted publickey for b from 127.0.0.1 port 60344 ssh2: ED25519 SHA256:sh1ipmD8pIypTb6cT+WzL5Tp6tTspdpQl5PJcae8T+k
+
+User child is on pid 770
+
+Starting session: command for b from 127.0.0.1 port 60344 id 0
+
+Connection closed by 127.0.0.1 port 60344
+
+Close session: user b from 127.0.0.1 port 60344 id 0
+
+Transferred: sent 4260, received 3716 bytes
+
+Closing connection to 127.0.0.1 port 60344
+
+Connection from 127.0.0.1 port 60348 on 127.0.0.1 port 2222 rdomain ""
+
+Accepted key ED25519 SHA256:sh1ipmD8pIypTb6cT+WzL5Tp6tTspdpQl5PJcae8T+k found at /home/b/.ssh/authorized_keys:1
+
+Postponed publickey for b from 127.0.0.1 port 60348 ssh2 [preauth]
+
+Accepted key ED25519 SHA256:sh1ipmD8pIypTb6cT+WzL5Tp6tTspdpQl5PJcae8T+k found at /home/b/.ssh/authorized_keys:1
+
+Accepted publickey for b from 127.0.0.1 port 60348 ssh2: ED25519 SHA256:sh1ipmD8pIypTb6cT+WzL5Tp6tTspdpQl5PJcae8T+k
+
+User child is on pid 783
+
+Starting session: command for b from 127.0.0.1 port 60348 id 0
+
+Connection from 127.0.0.1 port 44574 on 127.0.0.1 port 2222 rdomain ""
+
+Accepted key ED25519 SHA256:sh1ipmD8pIypTb6cT+WzL5Tp6tTspdpQl5PJcae8T+k found at /home/a/.ssh/authorized_keys:1
+
+Postponed publickey for a from 127.0.0.1 port 44574 ssh2 [preauth]
+
+Accepted key ED25519 SHA256:sh1ipmD8pIypTb6cT+WzL5Tp6tTspdpQl5PJcae8T+k found at /home/a/.ssh/authorized_keys:1
+
+Accepted publickey for a from 127.0.0.1 port 44574 ssh2: ED25519 SHA256:sh1ipmD8pIypTb6cT+WzL5Tp6tTspdpQl5PJcae8T+k
+
+User child is on pid 839
+
+Connection from 127.0.0.1 port 44580 on 127.0.0.1 port 2222 rdomain ""
+
+Accepted key ED25519 SHA256:sh1ipmD8pIypTb6cT+WzL5Tp6tTspdpQl5PJcae8T+k found at /home/b/.ssh/authorized_keys:1
+
+Postponed publickey for b from 127.0.0.1 port 44580 ssh2 [preauth]
+
+Accepted key ED25519 SHA256:sh1ipmD8pIypTb6cT+WzL5Tp6tTspdpQl5PJcae8T+k found at /home/b/.ssh/authorized_keys:1
+
+Accepted publickey for b from 127.0.0.1 port 44580 ssh2: ED25519 SHA256:sh1ipmD8pIypTb6cT+WzL5Tp6tTspdpQl5PJcae8T+k
+
+User child is on pid 846
+
+Connection from 127.0.0.1 port 44586 on 127.0.0.1 port 2222 rdomain ""
+
+Accepted key ED25519 SHA256:sh1ipmD8pIypTb6cT+WzL5Tp6tTspdpQl5PJcae8T+k found at /home/a/.ssh/authorized_keys:1
+
+Postponed publickey for a from 127.0.0.1 port 44586 ssh2 [preauth]
+
+Accepted key ED25519 SHA256:sh1ipmD8pIypTb6cT+WzL5Tp6tTspdpQl5PJcae8T+k found at /home/a/.ssh/authorized_keys:1
+
+Accepted publickey for a from 127.0.0.1 port 44586 ssh2: ED25519 SHA256:sh1ipmD8pIypTb6cT+WzL5Tp6tTspdpQl5PJcae8T+k
+
+User child is on pid 857
+
+Starting session: command for a from 127.0.0.1 port 44586 id 0
+
+Close session: user a from 127.0.0.1 port 44586 id 0
+
+Received disconnect from 127.0.0.1 port 44586:11: disconnected by user
+
+Disconnected from user a 127.0.0.1 port 44586
+
+Connection from 127.0.0.1 port 44592 on 127.0.0.1 port 2222 rdomain ""
+
+Accepted key ED25519 SHA256:sh1ipmD8pIypTb6cT+WzL5Tp6tTspdpQl5PJcae8T+k found at /home/b/.ssh/authorized_keys:1
+
+Postponed publickey for b from 127.0.0.1 port 44592 ssh2 [preauth]
+
+Accepted key ED25519 SHA256:sh1ipmD8pIypTb6cT+WzL5Tp6tTspdpQl5PJcae8T+k found at /home/b/.ssh/authorized_keys:1
+
+Accepted publickey for b from 127.0.0.1 port 44592 ssh2: ED25519 SHA256:sh1ipmD8pIypTb6cT+WzL5Tp6tTspdpQl5PJcae8T+k
+
+User child is on pid 868
+
+Starting session: command for b from 127.0.0.1 port 44592 id 0
+
+Received disconnect from 127.0.0.1 port 44592:11: disconnected by user
+
+Disconnected from user b 127.0.0.1 port 44592
+
+Connection closed by 127.0.0.1 port 44574
+
+Transferred: sent 3492, received 3588 bytes
+
+Closing connection to 127.0.0.1 port 44574
+
+Connection closed by 127.0.0.1 port 44580
+
+Transferred: sent 3492, received 3588 bytes
+
+Closing connection to 127.0.0.1 port 44580
+
+Connection from 127.0.0.1 port 44596 on 127.0.0.1 port 2222 rdomain ""
+
+Accepted key ED25519 SHA256:sh1ipmD8pIypTb6cT+WzL5Tp6tTspdpQl5PJcae8T+k found at /home/a/.ssh/authorized_keys:1
+
+Postponed publickey for a from 127.0.0.1 port 44596 ssh2 [preauth]
+
+Accepted key ED25519 SHA256:sh1ipmD8pIypTb6cT+WzL5Tp6tTspdpQl5PJcae8T+k found at /home/a/.ssh/authorized_keys:1
+
+Accepted publickey for a from 127.0.0.1 port 44596 ssh2: ED25519 SHA256:sh1ipmD8pIypTb6cT+WzL5Tp6tTspdpQl5PJcae8T+k
+
+User child is on pid 911
+
+Starting session: command for a from 127.0.0.1 port 44596 id 0
+
+Received disconnect from 127.0.0.1 port 44596:11: disconnected by user
+
+Disconnected from user a 127.0.0.1 port 44596
+
+Connection from 127.0.0.1 port 44604 on 127.0.0.1 port 2222 rdomain ""
+
+Accepted key ED25519 SHA256:sh1ipmD8pIypTb6cT+WzL5Tp6tTspdpQl5PJcae8T+k found at /home/b/.ssh/authorized_keys:1
+
+Postponed publickey for b from 127.0.0.1 port 44604 ssh2 [preauth]
+
+Accepted key ED25519 SHA256:sh1ipmD8pIypTb6cT+WzL5Tp6tTspdpQl5PJcae8T+k found at /home/b/.ssh/authorized_keys:1
+
+Accepted publickey for b from 127.0.0.1 port 44604 ssh2: ED25519 SHA256:sh1ipmD8pIypTb6cT+WzL5Tp6tTspdpQl5PJcae8T+k
+
+User child is on pid 916
+
+Starting session: command for b from 127.0.0.1 port 44604 id 0
+
+Received disconnect from 127.0.0.1 port 44604:11: disconnected by user
+
+Disconnected from user b 127.0.0.1 port 44604
+
+Connection from 127.0.0.1 port 44618 on 127.0.0.1 port 2222 rdomain ""
+
+Accepted key ED25519 SHA256:sh1ipmD8pIypTb6cT+WzL5Tp6tTspdpQl5PJcae8T+k found at /home/a/.ssh/authorized_keys:1
+
+Postponed publickey for a from 127.0.0.1 port 44618 ssh2 [preauth]
+
+Accepted key ED25519 SHA256:sh1ipmD8pIypTb6cT+WzL5Tp6tTspdpQl5PJcae8T+k found at /home/a/.ssh/authorized_keys:1
+
+Accepted publickey for a from 127.0.0.1 port 44618 ssh2: ED25519 SHA256:sh1ipmD8pIypTb6cT+WzL5Tp6tTspdpQl5PJcae8T+k
+
+User child is on pid 962
+
+Connection from 127.0.0.1 port 44620 on 127.0.0.1 port 2222 rdomain ""
+
+Accepted key ED25519 SHA256:sh1ipmD8pIypTb6cT+WzL5Tp6tTspdpQl5PJcae8T+k found at /home/b/.ssh/authorized_keys:1
+
+Postponed publickey for b from 127.0.0.1 port 44620 ssh2 [preauth]
+
+Accepted key ED25519 SHA256:sh1ipmD8pIypTb6cT+WzL5Tp6tTspdpQl5PJcae8T+k found at /home/b/.ssh/authorized_keys:1
+
+Accepted publickey for b from 127.0.0.1 port 44620 ssh2: ED25519 SHA256:sh1ipmD8pIypTb6cT+WzL5Tp6tTspdpQl5PJcae8T+k
+
+User child is on pid 967
+
+Connection from 127.0.0.1 port 44634 on 127.0.0.1 port 2222 rdomain ""
+
+Accepted key ED25519 SHA256:sh1ipmD8pIypTb6cT+WzL5Tp6tTspdpQl5PJcae8T+k found at /home/a/.ssh/authorized_keys:1
+
+Postponed publickey for a from 127.0.0.1 port 44634 ssh2 [preauth]
+
+Accepted key ED25519 SHA256:sh1ipmD8pIypTb6cT+WzL5Tp6tTspdpQl5PJcae8T+k found at /home/a/.ssh/authorized_keys:1
+
+Accepted publickey for a from 127.0.0.1 port 44634 ssh2: ED25519 SHA256:sh1ipmD8pIypTb6cT+WzL5Tp6tTspdpQl5PJcae8T+k
+
+User child is on pid 983
+
+Starting session: command for a from 127.0.0.1 port 44634 id 0
+
+Received disconnect from 127.0.0.1 port 44634:11: disconnected by user
+
+Disconnected from user a 127.0.0.1 port 44634
+
+Connection from 127.0.0.1 port 44650 on 127.0.0.1 port 2222 rdomain ""
+
+Accepted key ED25519 SHA256:sh1ipmD8pIypTb6cT+WzL5Tp6tTspdpQl5PJcae8T+k found at /home/b/.ssh/authorized_keys:1
+
+Postponed publickey for b from 127.0.0.1 port 44650 ssh2 [preauth]
+
+Accepted key ED25519 SHA256:sh1ipmD8pIypTb6cT+WzL5Tp6tTspdpQl5PJcae8T+k found at /home/b/.ssh/authorized_keys:1
+
+Accepted publickey for b from 127.0.0.1 port 44650 ssh2: ED25519 SHA256:sh1ipmD8pIypTb6cT+WzL5Tp6tTspdpQl5PJcae8T+k
+
+User child is on pid 988
+
+Starting session: command for b from 127.0.0.1 port 44650 id 0
+
+Received disconnect from 127.0.0.1 port 44650:11: disconnected by user
+
+Disconnected from user b 127.0.0.1 port 44650
+
+Connection from 127.0.0.1 port 45284 on 127.0.0.1 port 2222 rdomain ""
+
+Accepted key ED25519 SHA256:sh1ipmD8pIypTb6cT+WzL5Tp6tTspdpQl5PJcae8T+k found at /home/a/.ssh/authorized_keys:1
+
+Postponed publickey for a from 127.0.0.1 port 45284 ssh2 [preauth]
+
+Accepted key ED25519 SHA256:sh1ipmD8pIypTb6cT+WzL5Tp6tTspdpQl5PJcae8T+k found at /home/a/.ssh/authorized_keys:1
+
+Accepted publickey for a from 127.0.0.1 port 45284 ssh2: ED25519 SHA256:sh1ipmD8pIypTb6cT+WzL5Tp6tTspdpQl5PJcae8T+k
+
+User child is on pid 1010
+
+Starting session: command for a from 127.0.0.1 port 45284 id 0
+
+Received disconnect from 127.0.0.1 port 45284:11: disconnected by user
+
+Disconnected from user a 127.0.0.1 port 45284
+
+Connection from 127.0.0.1 port 45294 on 127.0.0.1 port 2222 rdomain ""
+
+Accepted key ED25519 SHA256:sh1ipmD8pIypTb6cT+WzL5Tp6tTspdpQl5PJcae8T+k found at /home/a/.ssh/authorized_keys:1
+
+Postponed publickey for a from 127.0.0.1 port 45294 ssh2 [preauth]
+
+Accepted key ED25519 SHA256:sh1ipmD8pIypTb6cT+WzL5Tp6tTspdpQl5PJcae8T+k found at /home/a/.ssh/authorized_keys:1
+
+Accepted publickey for a from 127.0.0.1 port 45294 ssh2: ED25519 SHA256:sh1ipmD8pIypTb6cT+WzL5Tp6tTspdpQl5PJcae8T+k
+
+User child is on pid 1086
+
+Starting session: command for a from 127.0.0.1 port 45294 id 0
+
+Received disconnect from 127.0.0.1 port 45294:11: disconnected by user
+
+Disconnected from user a 127.0.0.1 port 45294
+
+Connection from 127.0.0.1 port 45296 on 127.0.0.1 port 2222 rdomain ""
+
+Accepted key ED25519 SHA256:sh1ipmD8pIypTb6cT+WzL5Tp6tTspdpQl5PJcae8T+k found at /home/b/.ssh/authorized_keys:1
+
+Postponed publickey for b from 127.0.0.1 port 45296 ssh2 [preauth]
+
+Accepted key ED25519 SHA256:sh1ipmD8pIypTb6cT+WzL5Tp6tTspdpQl5PJcae8T+k found at /home/b/.ssh/authorized_keys:1
+
+Accepted publickey for b from 127.0.0.1 port 45296 ssh2: ED25519 SHA256:sh1ipmD8pIypTb6cT+WzL5Tp6tTspdpQl5PJcae8T+k
+
+User child is on pid 1091
+
+Starting session: command for b from 127.0.0.1 port 45296 id 0
+
+Received disconnect from 127.0.0.1 port 45296:11: disconnected by user
+
+Disconnected from user b 127.0.0.1 port 45296
+
+Connection from 127.0.0.1 port 45310 on 127.0.0.1 port 2222 rdomain ""
+
+Accepted key ED25519 SHA256:sh1ipmD8pIypTb6cT+WzL5Tp6tTspdpQl5PJcae8T+k found at /home/a/.ssh/authorized_keys:1
+
+Postponed publickey for a from 127.0.0.1 port 45310 ssh2 [preauth]
+
+Accepted key ED25519 SHA256:sh1ipmD8pIypTb6cT+WzL5Tp6tTspdpQl5PJcae8T+k found at /home/a/.ssh/authorized_keys:1
+
+Accepted publickey for a from 127.0.0.1 port 45310 ssh2: ED25519 SHA256:sh1ipmD8pIypTb6cT+WzL5Tp6tTspdpQl5PJcae8T+k
+
+User child is on pid 1129
+
+Starting session: command for a from 127.0.0.1 port 45310 id 0
+
+Close session: user a from 127.0.0.1 port 45310 id 0
+
+Received disconnect from 127.0.0.1 port 45310:11: disconnected by user
+
+Disconnected from user a 127.0.0.1 port 45310
+
+Connection closed by 127.0.0.1 port 44618
+
+Transferred: sent 3732, received 3820 bytes
+
+Closing connection to 127.0.0.1 port 44618
+
+Connection closed by 127.0.0.1 port 44620
+
+Transferred: sent 3732, received 3820 bytes
+
+Closing connection to 127.0.0.1 port 44620
+
+Connection from 127.0.0.1 port 45326 on 127.0.0.1 port 2222 rdomain ""
+
+Accepted key ED25519 SHA256:sh1ipmD8pIypTb6cT+WzL5Tp6tTspdpQl5PJcae8T+k found at /home/a/.ssh/authorized_keys:1
+
+Postponed publickey for a from 127.0.0.1 port 45326 ssh2 [preauth]
+
+Accepted key ED25519 SHA256:sh1ipmD8pIypTb6cT+WzL5Tp6tTspdpQl5PJcae8T+k found at /home/a/.ssh/authorized_keys:1
+
+Accepted publickey for a from 127.0.0.1 port 45326 ssh2: ED25519 SHA256:sh1ipmD8pIypTb6cT+WzL5Tp6tTspdpQl5PJcae8T+k
+
+User child is on pid 1167
+
+Starting session: command for a from 127.0.0.1 port 45326 id 0
+
+Close session: user a from 127.0.0.1 port 45326 id 0
+
+Received disconnect from 127.0.0.1 port 45326:11: disconnected by user
+
+Disconnected from user a 127.0.0.1 port 45326
+
+Connection from 127.0.0.1 port 45340 on 127.0.0.1 port 2222 rdomain ""
+
+Accepted key ED25519 SHA256:sh1ipmD8pIypTb6cT+WzL5Tp6tTspdpQl5PJcae8T+k found at /home/a/.ssh/authorized_keys:1
+
+Postponed publickey for a from 127.0.0.1 port 45340 ssh2 [preauth]
+
+Accepted key ED25519 SHA256:sh1ipmD8pIypTb6cT+WzL5Tp6tTspdpQl5PJcae8T+k found at /home/a/.ssh/authorized_keys:1
+
+Accepted publickey for a from 127.0.0.1 port 45340 ssh2: ED25519 SHA256:sh1ipmD8pIypTb6cT+WzL5Tp6tTspdpQl5PJcae8T+k
+
+User child is on pid 1175
+
+Starting session: command for a from 127.0.0.1 port 45340 id 0
+
+Received disconnect from 127.0.0.1 port 45340:11: disconnected by user
+
+Disconnected from user a 127.0.0.1 port 45340
+
+Connection from 127.0.0.1 port 45342 on 127.0.0.1 port 2222 rdomain ""
+
+Accepted key ED25519 SHA256:sh1ipmD8pIypTb6cT+WzL5Tp6tTspdpQl5PJcae8T+k found at /home/b/.ssh/authorized_keys:1
+
+Postponed publickey for b from 127.0.0.1 port 45342 ssh2 [preauth]
+
+Accepted key ED25519 SHA256:sh1ipmD8pIypTb6cT+WzL5Tp6tTspdpQl5PJcae8T+k found at /home/b/.ssh/authorized_keys:1
+
+Accepted publickey for b from 127.0.0.1 port 45342 ssh2: ED25519 SHA256:sh1ipmD8pIypTb6cT+WzL5Tp6tTspdpQl5PJcae8T+k
+
+User child is on pid 1181
+
+Starting session: command for b from 127.0.0.1 port 45342 id 0
+
+Close session: user b from 127.0.0.1 port 45342 id 0
+
+Received disconnect from 127.0.0.1 port 45342:11: disconnected by user
+
+Disconnected from user b 127.0.0.1 port 45342
+
+Connection from 127.0.0.1 port 34436 on 127.0.0.1 port 2222 rdomain ""
+
+Accepted key ED25519 SHA256:sh1ipmD8pIypTb6cT+WzL5Tp6tTspdpQl5PJcae8T+k found at /home/a/.ssh/authorized_keys:1
+
+Postponed publickey for a from 127.0.0.1 port 34436 ssh2 [preauth]
+
+Accepted key ED25519 SHA256:sh1ipmD8pIypTb6cT+WzL5Tp6tTspdpQl5PJcae8T+k found at /home/a/.ssh/authorized_keys:1
+
+Accepted publickey for a from 127.0.0.1 port 34436 ssh2: ED25519 SHA256:sh1ipmD8pIypTb6cT+WzL5Tp6tTspdpQl5PJcae8T+k
+
+User child is on pid 1194
+
+Starting session: command for a from 127.0.0.1 port 34436 id 0
+
+Received disconnect from 127.0.0.1 port 34436:11: disconnected by user
+
+Disconnected from user a 127.0.0.1 port 34436
+
+Connection from 127.0.0.1 port 47930 on 127.0.0.1 port 2222 rdomain ""
+
+Accepted key ED25519 SHA256:sh1ipmD8pIypTb6cT+WzL5Tp6tTspdpQl5PJcae8T+k found at /home/a/.ssh/authorized_keys:1
+
+Postponed publickey for a from 127.0.0.1 port 47930 ssh2 [preauth]
+
+Accepted key ED25519 SHA256:sh1ipmD8pIypTb6cT+WzL5Tp6tTspdpQl5PJcae8T+k found at /home/a/.ssh/authorized_keys:1
+
+Accepted publickey for a from 127.0.0.1 port 47930 ssh2: ED25519 SHA256:sh1ipmD8pIypTb6cT+WzL5Tp6tTspdpQl5PJcae8T+k
+
+User child is on pid 1303
+
+Connection from 127.0.0.1 port 47936 on 127.0.0.1 port 2222 rdomain ""
+
+Accepted key ED25519 SHA256:sh1ipmD8pIypTb6cT+WzL5Tp6tTspdpQl5PJcae8T+k found at /home/a/.ssh/authorized_keys:1
+
+Postponed publickey for a from 127.0.0.1 port 47936 ssh2 [preauth]
+
+Accepted key ED25519 SHA256:sh1ipmD8pIypTb6cT+WzL5Tp6tTspdpQl5PJcae8T+k found at /home/a/.ssh/authorized_keys:1
+
+Accepted publickey for a from 127.0.0.1 port 47936 ssh2: ED25519 SHA256:sh1ipmD8pIypTb6cT+WzL5Tp6tTspdpQl5PJcae8T+k
+
+User child is on pid 1313
+
+Starting session: command for a from 127.0.0.1 port 47936 id 0
+
+Close session: user a from 127.0.0.1 port 47936 id 0
+
+Received disconnect from 127.0.0.1 port 47936:11: disconnected by user
+
+Disconnected from user a 127.0.0.1 port 47936
+
+Connection closed by 127.0.0.1 port 47930
+
+Transferred: sent 3492, received 3588 bytes
+
+Closing connection to 127.0.0.1 port 47930
+
+Connection from 127.0.0.1 port 47952 on 127.0.0.1 port 2222 rdomain ""
+
+Accepted key ED25519 SHA256:sh1ipmD8pIypTb6cT+WzL5Tp6tTspdpQl5PJcae8T+k found at /home/a/.ssh/authorized_keys:1
+
+Postponed publickey for a from 127.0.0.1 port 47952 ssh2 [preauth]
+
+Accepted key ED25519 SHA256:sh1ipmD8pIypTb6cT+WzL5Tp6tTspdpQl5PJcae8T+k found at /home/a/.ssh/authorized_keys:1
+
+Accepted publickey for a from 127.0.0.1 port 47952 ssh2: ED25519 SHA256:sh1ipmD8pIypTb6cT+WzL5Tp6tTspdpQl5PJcae8T+k
+
+User child is on pid 1343
+
+Starting session: command for a from 127.0.0.1 port 47952 id 0
+
+Close session: user a from 127.0.0.1 port 47952 id 0
+
+Received disconnect from 127.0.0.1 port 47952:11: disconnected by user
+
+Disconnected from user a 127.0.0.1 port 47952
+
++ find /root /home -name '*.log' -exec tail -20 '{}' ';'
+hc: no systemd user manager here: the core ends with whatever started it
+hc: no systemd user manager here: the core ends with whatever started it
+hc: no systemd user manager here: the core ends with whatever started it
++ sync
++ poweroff -f
+[   58.262291] reboot: Power down
