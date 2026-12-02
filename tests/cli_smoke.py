@@ -31,7 +31,7 @@ with tempfile.TemporaryDirectory(prefix='herdr-box-test-') as temporary:
    lines += ['  '+node+':','    ssh: fixture@'+node]
    if not external: lines += ['    command: ["/opt/'+node+'/server", "--node", "'+node+'"]','    env: {WORKSPACE: "/workspace/'+node+'"}']
    if forwards and ports: lines+=['    ports: ["'+('18081' if node=='box-a' else '18082')+':8081"]']
-  (root/'service.yaml').write_text('\n'.join(lines)+'\n')
+  (root/'herdr-compose.yml').write_text('\n'.join(lines)+'\n')
  def stop_supervisor():
   metadata=root/'box'/'supervisor.json'
   if not metadata.exists(): return
@@ -57,7 +57,7 @@ with tempfile.TemporaryDirectory(prefix='herdr-box-test-') as temporary:
   assert all(t['labels'].get('herdr.space') and t['labels'].get('herdr.tab') for t in viewers)
   manifest(reverse=True,ports=forwards); cli('up'); assert services()==before,'reorder duplicated or replaced services'
   # A ports-only edit must retain both remote commands/PIDs and numbering.
-  text=(root/'service.yaml').read_text().replace('18081:8081','18083:8081'); (root/'service.yaml').write_text(text)
+  text=(root/'herdr-compose.yml').read_text().replace('18081:8081','18083:8081'); (root/'herdr-compose.yml').write_text(text)
   cli('up'); assert services()==before,'port edit replaced service'
   sshcalls=[json.loads(line) for line in (core/'ssh.jsonl').read_text().splitlines()]
   forwardspecs=[args[args.index('-L')+1] for args in sshcalls if '-L' in args]

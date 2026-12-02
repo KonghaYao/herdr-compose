@@ -502,7 +502,7 @@ mod tests {
     use tempfile::TempDir;
 
     fn write_manifest(dir: &TempDir, body: &str) -> std::path::PathBuf {
-        let path = dir.path().join("service.yaml");
+        let path = dir.path().join("herdr-compose.yml");
         let mut file = File::create(&path).unwrap();
         file.write_all(body.as_bytes()).unwrap();
         path
@@ -511,7 +511,7 @@ mod tests {
     #[test]
     fn reads_demo_manifest() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR"));
-        let cfg = read_config(&root.join("demo/service.yaml")).unwrap();
+        let cfg = read_config(&root.join("demo/herdr-compose.yml")).unwrap();
         assert_eq!(cfg.name, "herdr-compose-demo");
         assert_eq!(cfg.nodes.len(), 1);
         let node = &cfg.nodes["pclab2"];

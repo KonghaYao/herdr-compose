@@ -16,7 +16,7 @@ use herdr_compose::VERSION;
 
 const HELP: &str = "herdr-compose — manage native services across Herdr machines
 
-  herdr-compose up                     Read ./service.yaml and start or reattach
+  herdr-compose up                     Read ./herdr-compose.yml and start or reattach
   herdr-compose down                   Stop the current project's services and forwards
   herdr-compose ps [--json]            Show the project's service terminals and local ports
   herdr-compose ssh user@host --alias box-a [-p PORT] [-k KEY]
@@ -24,6 +24,9 @@ const HELP: &str = "herdr-compose — manage native services across Herdr machin
   herdr-compose node list [--json]      Show machines registered with Herdr
   herdr-compose start                  Run the local Compose supervisor in the foreground
   herdr-compose version                Print version
+
+  -f, --file FILE                      Use FILE instead of ./herdr-compose.yml
+                                       (HERDR_COMPOSE_FILE also sets the default)
 
 \"service start\", \"service stop\" and \"service list\" also work.
 ";
@@ -39,7 +42,7 @@ async fn main() {
 }
 
 async fn run(args: Vec<String>, out: &mut dyn Write) -> Result<()> {
-    let mut args = args;
+    let (manifest, mut args) = extract_file_arg(args)?;
     if args.is_empty() {
         args.push("start".to_string());
     }
@@ -79,7 +82,7 @@ async fn run(args: Vec<String>, out: &mut dyn Write) -> Result<()> {
         }
         "node" => {
             if rest.first().map(String::as_str) != Some("list") {
-                bail!("use node list to inspect the machines declared in service.yaml");
+                bail!("use node list to inspect the machines declared in herdr-compose.yml");
             }
             command = "machines".to_string();
             rest = rest[1..].to_vec();
@@ -97,7 +100,7 @@ async fn run(args: Vec<String>, out: &mut dyn Write) -> Result<()> {
     let cfg = if command == "machines" {
         Config::default()
     } else {
-        read_config(Path::new("service.yaml"))?
+        read_config(Path::new(&manifest))?
     };
     let hc = resolve_hc()?;
     let core = Arc::new(HcCore::new(hc.clone()));
@@ -234,6 +237,39 @@ async fn ssh_command(args: &[String], out: &mut dyn Write) -> Result<()> {
     Ok(())
 }
 
+/// Pull the global manifest option out of the argument list so it can appear
+/// before or after the command, like `docker compose -f`.
+fn extract_file_arg(args: Vec<String>) -> Result<(String, Vec<String>)> {
+    let mut manifest =
+        env::var("HERDR_COMPOSE_FILE").unwrap_or_else(|_| "herdr-compose.yml".to_string());
+    let mut rest = Vec::with_capacity(args.len());
+    let mut index = 0;
+    while index < args.len() {
+        let arg = &args[index];
+        if arg == "-f" || arg == "--file" {
+            index += 1;
+            if index >= args.len() {
+                bail!("missing value for {arg}");
+            }
+            manifest = args[index].clone();
+        } else if let Some(value) = arg.strip_prefix("--file=") {
+            if value.is_empty() {
+                bail!("missing value for --file");
+            }
+            manifest = value.to_string();
+        } else if let Some(value) = arg.strip_prefix("-f=") {
+            if value.is_empty() {
+                bail!("missing value for -f");
+            }
+            manifest = value.to_string();
+        } else {
+            rest.push(arg.clone());
+        }
+        index += 1;
+    }
+    Ok((manifest, rest))
+}
+
 fn render_instances(rows: &[Instance]) -> String {
     let table_rows: Vec<Vec<String>> = rows
         .iter()
@@ -306,6 +342,24 @@ fn render_table(headers: &[&str], rows: &[Vec<String>]) -> String {
 mod tests {
     use super::*;
     use herdr_compose::types::Machine;
+
+    #[test]
+    fn manifest_flag_is_global() {
+        assert_eq!(
+            extract_file_arg(vec![
+                "up".to_string(),
+                "-f".to_string(),
+                "/tmp/demo.yml".to_string(),
+            ])
+            .unwrap(),
+            ("/tmp/demo.yml".to_string(), vec!["up".to_string()])
+        );
+        assert_eq!(
+            extract_file_arg(vec!["--file=/tmp/demo.yml".to_string(), "ps".to_string(),]).unwrap(),
+            ("/tmp/demo.yml".to_string(), vec!["ps".to_string()])
+        );
+        assert!(extract_file_arg(vec!["-f".to_string()]).is_err());
+    }
 
     #[test]
     fn table_matches_go_tabwriter() {
@@ -383,7 +437,7 @@ mod tests {
     async fn version_help_and_errors() {
         let mut output = Vec::new();
         run(vec!["version".to_string()], &mut output).await.unwrap();
-        assert_eq!(output, b"herdr-compose 0.1.0\n");
+        assert_eq!(output, format!("herdr-compose {VERSION}\n").into_bytes());
 
         let mut output = Vec::new();
         run(vec!["--help".to_string()], &mut output).await.unwrap();

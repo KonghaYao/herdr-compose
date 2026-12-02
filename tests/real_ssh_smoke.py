@@ -36,7 +36,7 @@ with tempfile.TemporaryDirectory(prefix='hb-',dir='/tmp') as tmp:
    manifest+=['  smoke-'+str(i)+':','    command: '+json.dumps(['/usr/bin/env','python3','-u','-c',script]),'    ports: ["'+str(localports[i])+':'+str(remoteport)+'"]']
   sshconfig=Path(env['HOME'])/'.ssh'/'config'; sshconfig.write_text('\n'.join(configs)+'\n')
   sshwrapper=bindir/'ssh'; sshwrapper.write_text('#!/bin/sh\nexec '+shlex.quote(realssh)+' -F '+shlex.quote(str(sshconfig))+' "$@"\n'); sshwrapper.chmod(0o700)
-  (root/'service.yaml').write_text('\n'.join(manifest)+'\n')
+  (root/'herdr-compose.yml').write_text('\n'.join(manifest)+'\n')
   # Start the controller ourselves so cleanup owns the exact child PID.
   processes.append(subprocess.Popen([str(binary),'start'],env=env,cwd=root,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL))
   time.sleep(.3)

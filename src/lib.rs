@@ -8,4 +8,4 @@ pub mod ssh;
 pub mod tunnel;
 pub mod types;
 
-pub const VERSION: &str = "0.1.0";
+pub const VERSION: &str = env!("CARGO_PKG_VERSION");

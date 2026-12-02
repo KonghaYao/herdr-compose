@@ -1,6 +1,6 @@
 # herdr-compose 0.1.0
 
-在主控写一份 `service.yaml`，运行 `herdr-compose up`。Compose 自动登记机器，按各节点的命令启动原生进程，在 Herdr 里为每个进程分配一个编号 tab，并把远端端口接回主控。
+在主控写一份 `herdr-compose.yml`，运行 `herdr-compose up`。Compose 自动登记机器，按各节点的命令启动原生进程，在 Herdr 里为每个进程分配一个编号 tab，并把远端端口接回主控。
 
 当前实现使用 Rust 构建为单一二进制。Go 版本保留在 `legacy-go/`，仅作对照和迁移参考。
 
@@ -44,7 +44,7 @@ cargo build --release
 
 **1. 准备主控。** 主控使用本机已有的 Herdr Core 和 OpenSSH，执行机需要开通 SSH。将 `hc` 加入 `PATH`，或用 `HERDR_COMPOSE_HC` 指定它的绝对路径。
 
-**2. 编辑随包的 `service.yaml`。** 把 `ssh` 换成自己的登录地址，把 `command` 换成对应执行机上的可执行文件及参数。已有同名 SSH 别名或 Herdr 机器记录时可省略 `ssh`。
+**2. 编辑随包的 `herdr-compose.yml`。** 把 `ssh` 换成自己的登录地址，把 `command` 换成对应执行机上的可执行文件及参数。已有同名 SSH 别名或 Herdr 机器记录时可省略 `ssh`。
 
 ```yaml
 version: 1
@@ -80,7 +80,7 @@ curl -fsS http://127.0.0.1:18081/healthz
 curl -fsS http://127.0.0.1:18082/healthz
 ```
 
-仓库里的 `demo/service.yaml` 是一个可直接在本机 Herdr 机器 `pclab2` 上运行的示例：用 Python 起一个返回 JSON 的 HTTP 服务，并把本机 `18081` 映射到远端 `19081`。
+仓库里的 `demo/herdr-compose.yml` 是一个可直接在本机 Herdr 机器 `pclab2` 上运行的示例：用 Python 起一个返回 JSON 的 HTTP 服务，并把本机 `18081` 映射到远端 `19081`。
 
 ```sh
 cd demo
@@ -88,6 +88,18 @@ herdr-compose up
 curl -fsS http://127.0.0.1:18081/healthz
 herdr-compose down
 ```
+
+## 指定清单路径
+
+默认读取当前目录的 `herdr-compose.yml`。也可以用 `-f/--file` 指定任意路径：
+
+```sh
+herdr-compose -f ~/herdr-compose.yml up
+herdr-compose -f ~/herdr-compose.yml ps
+herdr-compose -f ~/herdr-compose.yml down
+```
+
+`HERDR_COMPOSE_FILE` 可以设置默认清单路径。
 
 ## 日常操作
 
