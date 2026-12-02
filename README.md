@@ -1,18 +1,18 @@
-# herdr-compose 0.1.0
+# herdr-compose 0.1.2
 
-在主控写一份 `herdr-compose.yml`，运行 `herdr-compose up`。Compose 自动登记机器，按各节点的命令启动原生进程，在 Herdr 里为每个进程分配一个编号 tab，并把远端端口接回主控。
+Write a `herdr-compose.yml` on the controller and run `herdr-compose up`. Compose registers machines automatically, starts the native process described by each node, gives every process a numbered terminal tab in Herdr, and forwards remote ports back to the controller.
 
-当前实现使用 Rust 构建为单一二进制。Go 版本保留在 `legacy-go/`，仅作对照和迁移参考。
+The current implementation is a single Rust binary. The previous Go implementation is kept in `legacy-go/` for reference and migration only.
 
-## 支持平台
+## Supported platforms
 
 - Linux x86_64
 - Linux arm64
 - macOS arm64
 
-macOS x86 不发布预编译二进制。其他平台可以从源码构建，但未做发布验收。
+Prebuilt binaries are not published for macOS x86. Other Unix-like platforms can be built from source, but they are not part of the release verification.
 
-## 安装
+## Install
 
 ### mise
 
@@ -21,30 +21,30 @@ mise use -g github:KonghaYao/herdr-compose
 herdr-compose version
 ```
 
-`mise.toml` 按平台选择 GitHub Release 资产：
+`mise.toml` selects the GitHub Release asset for each platform:
 
-| 平台 | 资产 |
+| Platform | Asset |
 | --- | --- |
 | Linux x86_64 | `herdr-compose-<version>-x86_64-unknown-linux-gnu.tar.gz` |
 | Linux arm64 | `herdr-compose-<version>-aarch64-unknown-linux-gnu.tar.gz` |
 | macOS arm64 | `herdr-compose-<version>-aarch64-apple-darwin.tar.gz` |
 
-仓库需要先发布一个带上述资产的 Release。
+A GitHub Release with these assets must exist first. The repository is [KonghaYao/herdr-compose](https://github.com/KonghaYao/herdr-compose).
 
-### 从源码构建
+### From source
 
-需要 Rust stable 工具链。
+Rust stable is required.
 
 ```sh
 cargo build --release
 ./target/release/herdr-compose version
 ```
 
-## 开始使用
+## Getting started
 
-**1. 准备主控。** 主控使用本机已有的 Herdr Core 和 OpenSSH，执行机需要开通 SSH。将 `hc` 加入 `PATH`，或用 `HERDR_COMPOSE_HC` 指定它的绝对路径。
+**1. Prepare the controller.** The controller uses an existing Herdr Core and OpenSSH; each target machine must accept SSH. Put `hc` on `PATH`, or set `HERDR_COMPOSE_HC` to its absolute path.
 
-**2. 编辑随包的 `herdr-compose.yml`。** 把 `ssh` 换成自己的登录地址，把 `command` 换成对应执行机上的可执行文件及参数。已有同名 SSH 别名或 Herdr 机器记录时可省略 `ssh`。
+**2. Edit `herdr-compose.yml`.** Replace `ssh` with your login address and `command` with the executable and arguments on the target machine. If a matching SSH alias or Herdr machine record already exists, `ssh` can be omitted.
 
 ```yaml
 version: 1
@@ -60,27 +60,27 @@ nodes:
     ports: ["18082:8081"]
 ```
 
-**3. 在清单目录启动。**
+**3. Start from the manifest directory.**
 
 ```sh
 herdr-compose up
 ```
 
-首次登录需要密码时，当前终端会提示确认主机并安装公钥。每个 `command` 交给相应执行机的 herdr-core 托管。目标机器的 Herdr 分组里会出现 `herdr-compose` Space，每个 tab 就是该远端进程的终端；主控的 Herdr App 会同步显示。
+On the first login, the current terminal may prompt for a password, confirm the host key, and install a public key. Each `command` is hosted by the target machine's Herdr Core. The target machine's Herdr group shows a `herdr-compose` Space; each tab is that remote process terminal. The controller's Herdr App displays the same Space under the target machine.
 
-| Herdr tab（目标机器分组） | 远端服务 | 主控可访问的地址 |
+| Herdr tab (target machine group) | Remote service | Controller URL |
 | --- | --- | --- |
-| `01 box-a` | box-a 的 `peri-sandbox` | `http://127.0.0.1:18081` |
-| `02 box-b` | box-b 的 `peri-sandbox` | `http://127.0.0.1:18082` |
+| `01 box-a` | `peri-sandbox` on box-a | `http://127.0.0.1:18081` |
+| `02 box-b` | `peri-sandbox` on box-b | `http://127.0.0.1:18082` |
 
-`ports` 的写法是 `"主控端口:远端端口"`，两端使用回环 TCP。对于上例，可在主控访问 `/healthz` 验证两个 sandbox。peri-swarm 连接这些本机端点，继续负责 Agent 调度与环境归属。
+`ports` uses the form `"controller-port:remote-port"`, with loopback TCP on both ends. For the example above, check `/healthz` from the controller:
 
 ```sh
 curl -fsS http://127.0.0.1:18081/healthz
 curl -fsS http://127.0.0.1:18082/healthz
 ```
 
-仓库里的 `demo/herdr-compose.yml` 是一个可直接在本机 Herdr 机器 `pclab2` 上运行的示例：用 Python 起一个返回 JSON 的 HTTP 服务，并把本机 `18081` 映射到远端 `19081`。
+The `demo/herdr-compose.yml` manifest runs a Python HTTP server that returns JSON on a Herdr machine named `pclab2`, and maps controller port `18081` to remote port `19081`. Replace the machine name with one of your own machines.
 
 ```sh
 cd demo
@@ -89,9 +89,9 @@ curl -fsS http://127.0.0.1:18081/healthz
 herdr-compose down
 ```
 
-## 指定清单路径
+## Manifest path
 
-默认读取当前目录的 `herdr-compose.yml`。也可以用 `-f/--file` 指定任意路径：
+The default manifest is `./herdr-compose.yml`. Use `-f/--file` to point at another path:
 
 ```sh
 herdr-compose -f ~/herdr-compose.yml up
@@ -99,26 +99,26 @@ herdr-compose -f ~/herdr-compose.yml ps
 herdr-compose -f ~/herdr-compose.yml down
 ```
 
-`HERDR_COMPOSE_FILE` 可以设置默认清单路径。
+`HERDR_COMPOSE_FILE` sets the default manifest path.
 
-## 日常操作
+## Daily operations
 
-| 操作 | 命令和结果 |
+| Operation | Command and result |
 | --- | --- |
-| 增加机器 | 在 `nodes` 追加一项，再次 `herdr-compose up`。已有实例保留，新托管进程取得下一个编号。 |
-| 恢复 | 重新运行 `herdr-compose up`。进程还在就接回原终端，补回本机端口。进程已退出就按原节点命令重启，沿用原编号和远端工作区。 |
-| 查看 | `herdr-compose ps` 或 `herdr-compose ps --json` 显示当前项目的编号、机器、终端地址、状态和端口。`herdr-compose node list` 查看 Herdr 登记的机器。 |
-| 停止 | `herdr-compose down` 停止当前项目托管的进程和映射。编号、机器登记和工作区文件保留。 |
-| 单独配 SSH | `herdr-compose ssh kk@node-a.example --alias box-a`，完成后直接 `ssh box-a`。可选 `-p 2222` 和 `-k /path/to/private-key`。 |
+| Add a machine | Add another entry under `nodes` and run `herdr-compose up` again. Existing instances are kept; new managed processes take the next number. |
+| Recover | Run `herdr-compose up` again. A live process is reattached to its original terminal and its controller port is restored. A stopped process is restarted with the node command, keeping its number and remote workspace. |
+| Inspect | `herdr-compose ps` or `herdr-compose ps --json` shows the current project's numbers, machines, terminal addresses, states, and ports. `herdr-compose node list` shows machines registered with Herdr. |
+| Stop | `herdr-compose down` stops the current project's managed processes and forwards. Numbers, machine registrations, and workspace files are kept. |
+| Set up SSH separately | `herdr-compose ssh kk@node-a.example --alias box-a`, then use `ssh box-a`. `-p 2222` and `-k /path/to/private-key` are optional. |
 
-一份清单通过 `name` 标识一个项目。每个项目在每个节点上可托管一条命令。工作负载在其 Herdr 终端中以前台进程运行。关闭主控桌面窗口后，执行机继续运行服务。
+A manifest identifies a project by `name`. Each project can manage one command per node. Workloads run as foreground processes inside their Herdr terminals. Closing the controller's Herdr App window does not stop services on the target machines.
 
-## 其他清单写法
+## Other manifest forms
 
-- **只管理机器。** 清单提供 `version`、`nodes` 及可选的 SSH 目的地。`up` 会接入机器。
-- **已有服务。** 只为节点声明 `ports` 时，Compose 发布其端口。服务的启停仍由原启动者负责。
-- **独立环境。** `nodes.<节点>.env` 的键值传给该节点的进程，例如 `PERI_SWARM_SANDBOXES_ROOT`。自定义 SSH 端口可写成 `ssh: "ssh://kk@node-a.example:2222"`。
-- **从主控分发程序。** 新裸机可由 `up` 安装 `hc` 并分发应用包。把原生程序放到 tar 或 tar.gz 中，保留可执行权限。示例使用 Linux x86_64，包位于主控的 `./dist/`，摘要替换为其完整 SHA-256。包支持普通文件和目录，执行入口必须是包内可执行文件。
+- **Machines only.** Provide `version`, `nodes`, and optional SSH destinations. `up` only joins the machines.
+- **Existing service.** Declare only `ports` for a node in a named project, and Compose publishes those ports. Starting and stopping the service remains the original owner's responsibility.
+- **Per-node environment.** Values in `nodes.<node>.env` are passed to that node's process, for example `PERI_SWARM_SANDBOXES_ROOT`. A custom SSH port can be written as `ssh: "ssh://kk@node-a.example:2222"`.
+- **Distribute a program from the controller.** `up` can install `hc` on a new bare machine and ship an application archive. Put the native program in a tar or tar.gz archive and preserve the executable bit. The example uses Linux x86_64, with the archive in `./dist/` next to the manifest and a full SHA-256 digest. Archives support regular files and directories, and the executable entrypoint must be inside the archive.
 
 ```yaml
 version: 1
@@ -126,7 +126,7 @@ name: peri-sandbox
 artifacts:
   linux-amd64:
     file: ./dist/peri-sandbox-linux-amd64.tar.gz
-    sha256: "<填写发行包的 SHA-256>"
+    sha256: "<full SHA-256 of the release archive>"
 nodes:
   box-a:
     ssh: kk@node-a.example
@@ -134,7 +134,7 @@ nodes:
     ports: ["18081:8081"]
 ```
 
-## 构建与验证
+## Build and verify
 
 ```sh
 cargo fmt --check
@@ -142,4 +142,4 @@ cargo test
 cargo build --release
 ```
 
-`HERDR_COMPOSE_STATE_DIR` 可指定主控本地状态目录。发布验收记录在 `verification/`，历史 Go 实现位于 `legacy-go/`。各平台发布资产的摘要由 GitHub Actions 在 Release 中一并上传。
+`HERDR_COMPOSE_STATE_DIR` selects the controller's local state directory. Historical verification records are in `verification/`, and the old Go implementation is in `legacy-go/`. GitHub Actions uploads the per-platform archive checksums to each Release.
