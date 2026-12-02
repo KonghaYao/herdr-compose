@@ -1,0 +1,30 @@
+[package]
+name = "herdr-compose"
+version = "0.1.0"
+edition = "2021"
+description = "Manage native services across Herdr machines"
+
+[lib]
+name = "herdr_compose"
+path = "src/lib.rs"
+
+[[bin]]
+name = "herdr-compose"
+path = "src/main.rs"
+
+[dependencies]
+anyhow = "1"
+async-trait = "0.1"
+base64 = "0.22"
+flate2 = "1"
+hex = "0.4"
+libc = "0.2"
+rand = "0.8"
+regex = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+serde_yaml = "0.9"
+sha2 = "0.10"
+tar = "0.4"
+tempfile = "3"
+tokio = { version = "1", features = ["fs", "io-util", "macros", "net", "process", "rt-multi-thread", "signal", "sync", "time"] }

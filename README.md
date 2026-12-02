@@ -1,10 +1,48 @@
-# herdr-box 0.1.0
+# herdr-compose 0.1.0
 
-在主控写一份 `service.yaml`，运行 `herdr-box up`。Box 自动登记机器，按各节点的命令启动原生进程，在 Herdr 里为每个进程分配一个编号 tab，并把远端端口接回主控。
+在主控写一份 `service.yaml`，运行 `herdr-compose up`。Compose 自动登记机器，按各节点的命令启动原生进程，在 Herdr 里为每个进程分配一个编号 tab，并把远端端口接回主控。
 
-## Getting Started
+当前实现使用 Rust 构建为单一二进制。Go 版本保留在 `legacy-go/`，仅作对照和迁移参考。
 
-**1. 准备主控。** 主控使用本机已有的 Herdr Core 和 OpenSSH，执行机需要开通 SSH。将 `hc` 加入 `PATH`，或用 `HERDR_BOX_HC` 指定它的绝对路径。本版用 Herdr Core 0.1.22 完成验收。解压后运行 `./install.sh` 安装 `herdr-box`，入口位于 `~/.local/bin/herdr-box`。包内提供 macOS 和 Linux 的 arm64、x86_64 二进制，也可以直接运行对应平台的程序，例如 Apple Silicon 使用 `./bin/macos-arm64/herdr-box`。
+## 支持平台
+
+- Linux x86_64
+- Linux arm64
+- macOS arm64
+
+macOS x86 不发布预编译二进制。其他平台可以从源码构建，但未做发布验收。
+
+## 安装
+
+### mise
+
+```sh
+mise use -g github:KonghaYao/herdr-compose
+herdr-compose version
+```
+
+`mise.toml` 按平台选择 GitHub Release 资产：
+
+| 平台 | 资产 |
+| --- | --- |
+| Linux x86_64 | `herdr-compose-<version>-x86_64-unknown-linux-gnu.tar.gz` |
+| Linux arm64 | `herdr-compose-<version>-aarch64-unknown-linux-gnu.tar.gz` |
+| macOS arm64 | `herdr-compose-<version>-aarch64-apple-darwin.tar.gz` |
+
+仓库需要先发布一个带上述资产的 Release。
+
+### 从源码构建
+
+需要 Rust stable 工具链。
+
+```sh
+cargo build --release
+./target/release/herdr-compose version
+```
+
+## 开始使用
+
+**1. 准备主控。** 主控使用本机已有的 Herdr Core 和 OpenSSH，执行机需要开通 SSH。将 `hc` 加入 `PATH`，或用 `HERDR_COMPOSE_HC` 指定它的绝对路径。
 
 **2. 编辑随包的 `service.yaml`。** 把 `ssh` 换成自己的登录地址，把 `command` 换成对应执行机上的可执行文件及参数。已有同名 SSH 别名或 Herdr 机器记录时可省略 `ssh`。
 
@@ -25,10 +63,10 @@ nodes:
 **3. 在清单目录启动。**
 
 ```sh
-~/.local/bin/herdr-box up
+herdr-compose up
 ```
 
-若 `~/.local/bin` 已在 PATH 中，直接输入 `herdr-box up`。首次登录需要密码时，当前终端会提示确认主机并安装公钥。每个 `command` 交给相应执行机的 herdr-core 托管。主控的 `herdr-box` Space 里，每个 tab 接入一个远端终端。
+首次登录需要密码时，当前终端会提示确认主机并安装公钥。每个 `command` 交给相应执行机的 herdr-core 托管。主控的 `herdr-compose` Space 里，每个 tab 接入一个远端终端。
 
 | 主控 Herdr tab（首次启动示例） | 远端服务 | 主控可访问的地址 |
 | --- | --- | --- |
@@ -42,22 +80,31 @@ curl -fsS http://127.0.0.1:18081/healthz
 curl -fsS http://127.0.0.1:18082/healthz
 ```
 
+仓库里的 `demo/service.yaml` 是一个可直接在本机 Herdr 机器 `pclab2` 上运行的示例：用 Python 起一个返回 JSON 的 HTTP 服务，并把本机 `18081` 映射到远端 `19081`。
+
+```sh
+cd demo
+herdr-compose up
+curl -fsS http://127.0.0.1:18081/healthz
+herdr-compose down
+```
+
 ## 日常操作
 
 | 操作 | 命令和结果 |
 | --- | --- |
-| 增加机器 | 在 `nodes` 追加一项，再次 `herdr-box up`。已有实例保留，新托管进程取得下一个编号。 |
-| 恢复 | 重新运行 `herdr-box up`。进程还在就接回原终端，补回本机端口。进程已退出就按原节点命令重启，沿用原编号和远端工作区。 |
-| 查看 | `herdr-box ps` 或 `herdr-box ps --json` 显示当前项目的编号、机器、终端地址、状态和端口。`herdr-box node list` 查看 Herdr 登记的机器。 |
-| 停止 | `herdr-box down` 停止当前项目托管的进程和映射。编号、机器登记和工作区文件保留。 |
-| 单独配 SSH | `herdr-box ssh kk@node-a.example --alias box-a`，完成后直接 `ssh box-a`。可选 `-p 2222` 和 `-k /path/to/private-key`。 |
+| 增加机器 | 在 `nodes` 追加一项，再次 `herdr-compose up`。已有实例保留，新托管进程取得下一个编号。 |
+| 恢复 | 重新运行 `herdr-compose up`。进程还在就接回原终端，补回本机端口。进程已退出就按原节点命令重启，沿用原编号和远端工作区。 |
+| 查看 | `herdr-compose ps` 或 `herdr-compose ps --json` 显示当前项目的编号、机器、终端地址、状态和端口。`herdr-compose node list` 查看 Herdr 登记的机器。 |
+| 停止 | `herdr-compose down` 停止当前项目托管的进程和映射。编号、机器登记和工作区文件保留。 |
+| 单独配 SSH | `herdr-compose ssh kk@node-a.example --alias box-a`，完成后直接 `ssh box-a`。可选 `-p 2222` 和 `-k /path/to/private-key`。 |
 
 一份清单通过 `name` 标识一个项目。每个项目在每个节点上可托管一条命令。工作负载在其 Herdr 终端中以前台进程运行。关闭主控桌面窗口后，执行机继续运行服务。
 
 ## 其他清单写法
 
 - **只管理机器。** 清单提供 `version`、`nodes` 及可选的 SSH 目的地。`up` 会接入机器。
-- **已有服务。** 只为节点声明 `ports` 时，Box 发布其端口。服务的启停仍由原启动者负责。
+- **已有服务。** 只为节点声明 `ports` 时，Compose 发布其端口。服务的启停仍由原启动者负责。
 - **独立环境。** `nodes.<节点>.env` 的键值传给该节点的进程，例如 `PERI_SWARM_SANDBOXES_ROOT`。自定义 SSH 端口可写成 `ssh: "ssh://kk@node-a.example:2222"`。
 - **从主控分发程序。** 新裸机可由 `up` 安装 `hc` 并分发应用包。把原生程序放到 tar 或 tar.gz 中，保留可执行权限。示例使用 Linux x86_64，包位于主控的 `./dist/`，摘要替换为其完整 SHA-256。包支持普通文件和目录，执行入口必须是包内可执行文件。
 
@@ -77,14 +124,10 @@ nodes:
 
 ## 构建与验证
 
-从源码构建时使用 Go 1.22 或更新版本。Go 按 `go.mod` 和 `go.sum` 获取并校验所需模块。
-
 ```sh
-mkdir -p build
-go build -buildvcs=false -mod=readonly -o ./build/herdr-box ./cmd/herdr-box
-go test -buildvcs=false -mod=readonly ./...
+cargo fmt --check
+cargo test
+cargo build --release
 ```
 
-`HERDR_BOX_STATE_DIR` 可指定主控本地状态目录。包内 `verification/` 记录发布验收，`tests/README.md` 给出可重跑的验证命令。各平台二进制的摘要见 `SHA256SUMS`。
-
-[查看 Herdr 实机桌面截图](verification/desktop.png) · [查看发布验收记录](verification/README.md)
+`HERDR_COMPOSE_STATE_DIR` 可指定主控本地状态目录。发布验收记录在 `verification/`，历史 Go 实现位于 `legacy-go/`。各平台发布资产的摘要由 GitHub Actions 在 Release 中一并上传。

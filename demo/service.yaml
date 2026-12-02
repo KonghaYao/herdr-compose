@@ -1,5 +1,5 @@
 version: 1
-name: herdr-box-demo
+name: herdr-compose-demo
 nodes:
   pclab2:
     command:
@@ -11,7 +11,7 @@ nodes:
         class Handler(http.server.BaseHTTPRequestHandler):
             def do_GET(self):
                 body = json.dumps({
-                    "service": "herdr-box-demo",
+                    "service": "herdr-compose-demo",
                     "node": "pclab2",
                     "path": self.path,
                 }).encode()
