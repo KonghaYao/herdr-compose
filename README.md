@@ -66,9 +66,9 @@ nodes:
 herdr-compose up
 ```
 
-首次登录需要密码时，当前终端会提示确认主机并安装公钥。每个 `command` 交给相应执行机的 herdr-core 托管。主控的 `herdr-compose` Space 里，每个 tab 接入一个远端终端。
+首次登录需要密码时，当前终端会提示确认主机并安装公钥。每个 `command` 交给相应执行机的 herdr-core 托管。目标机器的 Herdr 分组里会出现 `herdr-compose` Space，每个 tab 就是该远端进程的终端；主控的 Herdr App 会同步显示。
 
-| 主控 Herdr tab（首次启动示例） | 远端服务 | 主控可访问的地址 |
+| Herdr tab（目标机器分组） | 远端服务 | 主控可访问的地址 |
 | --- | --- | --- |
 | `01 box-a` | box-a 的 `peri-sandbox` | `http://127.0.0.1:18081` |
 | `02 box-b` | box-b 的 `peri-sandbox` | `http://127.0.0.1:18082` |

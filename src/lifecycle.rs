@@ -478,6 +478,7 @@ impl crate::types::Runtime {
             let desired = hash_desired(&node.command, &node.env, &machine.id, &package_id);
 
             let record = registry.instances[&k].clone();
+            let view = layout(&record);
             let services = self.owned(&record, "service").await?;
             let machine_prefix = format!("{}/", machine.name);
             let id_prefix = format!("{}/", machine.id);
@@ -486,6 +487,8 @@ impl crate::types::Runtime {
                 .find(|terminal| {
                     live(terminal)
                         && terminal.labels.get(&format!("{LABEL_PREFIX}hash")) == Some(&desired)
+                        && terminal.labels.get("herdr.space") == Some(&view.space_id)
+                        && terminal.labels.get("herdr.tab") == Some(&view.tab_id)
                         && (terminal.address.starts_with(&machine_prefix)
                             || terminal.address.starts_with(&id_prefix))
                 })
@@ -500,11 +503,12 @@ impl crate::types::Runtime {
                     }
                     None => (node.command.clone(), String::new()),
                 };
-                self.stop_in_registry(&mut registry, &k, "viewer").await?;
                 self.stop_in_registry(&mut registry, &k, "service").await?;
                 let record = registry.instances.get(&k).expect("record");
                 let mut service_labels = labels(record, "service");
                 service_labels.insert(format!("{LABEL_PREFIX}hash"), desired.clone());
+                service_labels.insert("herdr.space".to_string(), view.space_id.clone());
+                service_labels.insert("herdr.tab".to_string(), view.tab_id.clone());
                 service = Some(
                     self.core
                         .run(RunSpec {
@@ -533,64 +537,11 @@ impl crate::types::Runtime {
                 record.machine = machine.id.clone();
                 record.target = target.clone();
                 record.ports = node.ports.clone();
+                record.viewer.clear();
             }
             save(self.core.as_ref(), &registry, &mut version).await?;
 
-            let record = registry.instances[&k].clone();
-            let viewers = self.owned(&record, "viewer").await?;
-            let view = layout(&record);
-            let hc = if self.hc_path.is_empty() {
-                "hc"
-            } else {
-                &self.hc_path
-            };
-            let expected_argv = vec![
-                hc.to_string(),
-                "attach".to_string(),
-                service.address.clone(),
-            ];
-            let mut viewer = viewers
-                .iter()
-                .find(|terminal| {
-                    live(terminal)
-                        && terminal.labels.get(&format!("{LABEL_PREFIX}target"))
-                            == Some(&service.address)
-                        && terminal.labels.get("herdr.space") == Some(&view.space_id)
-                        && terminal.labels.get("herdr.tab") == Some(&view.tab_id)
-                        && terminal.argv == expected_argv
-                })
-                .cloned();
-            let viewer_reused = viewer.is_some();
-            if viewer.is_none() {
-                self.stop_in_registry(&mut registry, &k, "viewer").await?;
-                let record = registry.instances.get(&k).expect("record");
-                let mut viewer_labels = labels(record, "viewer");
-                viewer_labels.insert(format!("{LABEL_PREFIX}target"), service.address.clone());
-                viewer_labels.insert("herdr.space".to_string(), view.space_id.clone());
-                viewer_labels.insert("herdr.tab".to_string(), view.tab_id.clone());
-                viewer = Some(
-                    self.core
-                        .run(RunSpec {
-                            argv: vec![
-                                hc.to_string(),
-                                "attach".to_string(),
-                                service.address.clone(),
-                            ],
-                            labels: Some(viewer_labels),
-                            ..RunSpec::default()
-                        })
-                        .await?,
-                );
-            }
-            let viewer = viewer.expect("viewer terminal");
-            if viewer_reused {
-                for extra in &viewers {
-                    if extra.address != viewer.address {
-                        self.core.kill(&extra.address).await?;
-                    }
-                }
-            }
-            registry.instances.get_mut(&k).expect("record").viewer = viewer.address;
+            self.stop_in_registry(&mut registry, &k, "viewer").await?;
             views.push(view);
             save(self.core.as_ref(), &registry, &mut version).await?;
         }
@@ -849,7 +800,6 @@ mod tests {
         doc: Mutex<Option<Value>>,
         version: Mutex<u64>,
         runs: AtomicUsize,
-        fail_viewer: AtomicBool,
         hide_services: AtomicBool,
         get_err: Mutex<Option<String>>,
         machine_reads: AtomicUsize,
@@ -885,6 +835,32 @@ mod tests {
                 }
             }
         }
+
+        fn registry(&self) -> Registry {
+            self.doc
+                .lock()
+                .unwrap()
+                .as_ref()
+                .and_then(|value| serde_json::from_value(value.clone()).ok())
+                .unwrap_or_default()
+        }
+    }
+
+    fn add_legacy_viewer(core: &FakeCore, record: &Record, service: &str) -> String {
+        let mut viewer_labels = labels(record, "viewer");
+        viewer_labels.insert(format!("{LABEL_PREFIX}target"), service.to_string());
+        viewer_labels.insert("herdr.space".to_string(), "legacy-space".to_string());
+        viewer_labels.insert("herdr.tab".to_string(), "legacy-tab".to_string());
+        let viewer = Terminal {
+            address: "local/legacy-viewer".to_string(),
+            state: "live".to_string(),
+            labels: viewer_labels,
+            argv: vec!["hc".to_string(), "attach".to_string(), service.to_string()],
+            ..Terminal::default()
+        };
+        let address = viewer.address.clone();
+        core.add_terminal(viewer);
+        address
     }
 
     #[async_trait]
@@ -913,9 +889,6 @@ mod tests {
         }
 
         async fn run(&self, spec: RunSpec) -> Result<Terminal> {
-            if spec.on.is_empty() && self.fail_viewer.load(Ordering::SeqCst) {
-                bail!("viewer unavailable");
-            }
             let number = self.runs.fetch_add(1, Ordering::SeqCst) + 1;
             let on = if spec.on.is_empty() {
                 "local".to_string()
@@ -1135,23 +1108,23 @@ mod tests {
         assert_eq!(first[0].node, "a");
         assert_eq!(first[0].slot, 1);
         assert_eq!(first[1].slot, 2);
-        assert_eq!(core.runs(), 4);
+        assert_eq!(core.runs(), 2);
         assert_eq!(forwards.lock().unwrap().len(), 2);
 
         let second = runtime.up(&cfg).await.unwrap();
-        assert_eq!(core.runs(), 4);
+        assert_eq!(core.runs(), 2);
         assert_eq!(second[0].terminal, first[0].terminal);
 
         cfg.nodes.get_mut("a").unwrap().ports = Some(vec![Port::new(19081, 8081)]);
         runtime.up(&cfg).await.unwrap();
-        assert_eq!(core.runs(), 4, "ports change restarted service");
+        assert_eq!(core.runs(), 2, "ports change restarted service");
 
         cfg.nodes.get_mut("a").unwrap().command = vec!["/a-v2".to_string()];
         let changed = runtime.up(&cfg).await.unwrap();
         assert_ne!(changed[0].terminal, first[0].terminal);
         assert_eq!(changed[0].slot, 1);
         assert_eq!(changed[1].terminal, first[1].terminal);
-        assert_eq!(core.runs(), 6);
+        assert_eq!(core.runs(), 3);
 
         cfg.nodes.remove("b");
         runtime.up(&cfg).await.unwrap();
@@ -1188,17 +1161,6 @@ mod tests {
         };
         let third = runtime.up(&other).await.unwrap();
         assert_eq!(third[0].slot, 3, "slot not global");
-    }
-
-    #[tokio::test]
-    async fn lifecycle_resume_viewer_failure() {
-        let (core, runtime, cfg) = fixture();
-        core.fail_viewer.store(true, Ordering::SeqCst);
-        assert!(runtime.up(&cfg).await.is_err());
-        assert_eq!(core.runs(), 1);
-        core.fail_viewer.store(false, Ordering::SeqCst);
-        runtime.up(&cfg).await.unwrap();
-        assert_eq!(core.runs(), 4, "service duplicated on resume");
     }
 
     #[tokio::test]
@@ -1240,29 +1202,110 @@ mod tests {
     async fn lifecycle_reattach_and_restart() {
         let (core, runtime, cfg) = fixture();
         let first = runtime.up(&cfg).await.unwrap();
-        {
-            let mut terminals = core.terminals.lock().unwrap();
-            for terminal in terminals.values_mut() {
-                if terminal.labels.get(&format!("{LABEL_PREFIX}role"))
-                    == Some(&"viewer".to_string())
-                    && terminal.labels.get(&format!("{LABEL_PREFIX}node")) == Some(&"a".to_string())
-                {
-                    terminal.argv = vec!["/bin/sh".to_string()];
-                }
-            }
-        }
-        runtime.up(&cfg).await.unwrap();
-        assert_eq!(core.runs(), 5, "viewer shell not replaced independently");
+        let second = runtime.up(&cfg).await.unwrap();
+        assert_eq!(core.runs(), 2, "unchanged service restarted");
+        assert_eq!(second[0].terminal, first[0].terminal);
 
         {
             let mut terminals = core.terminals.lock().unwrap();
             terminals.get_mut(&first[0].terminal).unwrap().state = "finished".to_string();
         }
         let next = runtime.up(&cfg).await.unwrap();
-        assert_eq!(core.runs(), 7);
+        assert_eq!(core.runs(), 3);
         assert_ne!(next[0].terminal, first[0].terminal);
         assert_eq!(next[0].slot, 1);
         assert_eq!(next[1].terminal, first[1].terminal);
+    }
+
+    #[tokio::test]
+    async fn remote_service_carries_layout_and_no_local_viewer() {
+        let (core, runtime, cfg) = fixture();
+        runtime.up(&cfg).await.unwrap();
+        assert_eq!(core.runs(), 2);
+        let registry = core.registry();
+        for node in ["a", "b"] {
+            let record = registry.instances[&registry_key("demo", node)].clone();
+            assert_eq!(record.viewer, "");
+            let view = registry_layout(&record);
+            let service = core.terminal(&record.service);
+            assert_eq!(service.labels.get("herdr.space"), Some(&view.space_id));
+            assert_eq!(service.labels.get("herdr.tab"), Some(&view.tab_id));
+            assert!(service.labels.contains_key(&format!("{LABEL_PREFIX}hash")));
+        }
+        let terminals = core.terminals.lock().unwrap();
+        assert!(terminals.values().all(|terminal| {
+            terminal.labels.get(&format!("{LABEL_PREFIX}role")) != Some(&"viewer".to_string())
+        }));
+        assert!(terminals.values().all(|terminal| {
+            !(terminal.argv.first().map(String::as_str) == Some("hc")
+                && terminal.argv.get(1).map(String::as_str) == Some("attach"))
+        }));
+    }
+
+    #[tokio::test]
+    async fn up_rebuilds_service_without_layout_labels() {
+        let (core, runtime, cfg) = fixture();
+        let first = runtime.up(&cfg).await.unwrap();
+        let registry = core.registry();
+        let record = registry.instances[&registry_key("demo", "a")].clone();
+        let old_service = record.service.clone();
+        {
+            let mut terminals = core.terminals.lock().unwrap();
+            let terminal = terminals.get_mut(&old_service).unwrap();
+            terminal.labels.remove("herdr.space");
+            terminal.labels.remove("herdr.tab");
+        }
+
+        let second = runtime.up(&cfg).await.unwrap();
+        assert_eq!(core.runs(), 3, "legacy service was reused");
+        let record = core.registry().instances[&registry_key("demo", "a")].clone();
+        assert_ne!(record.service, old_service);
+        assert_eq!(core.terminal(&old_service).state, "finished");
+        assert_eq!(record.slot, 1);
+        let view = registry_layout(&record);
+        let service = core.terminal(&record.service);
+        assert_eq!(service.labels.get("herdr.space"), Some(&view.space_id));
+        assert_eq!(service.labels.get("herdr.tab"), Some(&view.tab_id));
+        assert_eq!(second[0].slot, 1);
+        assert_eq!(second[1].terminal, first[1].terminal);
+    }
+
+    #[tokio::test]
+    async fn up_stops_legacy_viewer_without_recreating_it() {
+        let (core, runtime, cfg) = fixture();
+        let first = runtime.up(&cfg).await.unwrap();
+        let record = core.registry().instances[&registry_key("demo", "a")].clone();
+        let legacy = add_legacy_viewer(&core, &record, &record.service);
+
+        let second = runtime.up(&cfg).await.unwrap();
+        assert_eq!(core.runs(), 2, "up recreated a service");
+        assert_eq!(second[0].terminal, first[0].terminal);
+        assert_eq!(core.terminal(&legacy).state, "finished");
+        let record = core.registry().instances[&registry_key("demo", "a")].clone();
+        assert_eq!(record.viewer, "");
+        assert!(!core
+            .terminals
+            .lock()
+            .unwrap()
+            .values()
+            .any(|terminal| live(terminal)
+                && terminal.labels.get(&format!("{LABEL_PREFIX}role"))
+                    == Some(&"viewer".to_string())));
+    }
+
+    #[tokio::test]
+    async fn down_stops_legacy_viewer() {
+        let (core, runtime, cfg) = fixture();
+        let first = runtime.up(&cfg).await.unwrap();
+        let record = core.registry().instances[&registry_key("demo", "a")].clone();
+        let legacy = add_legacy_viewer(&core, &record, &record.service);
+
+        runtime.down(&cfg).await.unwrap();
+        assert_eq!(core.terminal(&legacy).state, "finished");
+        assert_eq!(core.terminal(&first[0].terminal).state, "finished");
+        let record = core.registry().instances[&registry_key("demo", "a")].clone();
+        assert_eq!(record.viewer, "");
+        assert_eq!(record.service, "");
     }
 
     #[tokio::test]
@@ -1291,7 +1334,7 @@ mod tests {
         assert_eq!(next[0].state, "external");
         assert_eq!(next[0].slot, first[0].slot);
         assert_eq!(next[0].terminal, "");
-        assert_eq!(core.runs(), 4);
+        assert_eq!(core.runs(), 2);
     }
 
     #[tokio::test]
@@ -1307,7 +1350,7 @@ mod tests {
             },
         )]);
         runtime.up(&cfg).await.unwrap();
-        assert_eq!(core.runs(), 4, "native command restarted");
+        assert_eq!(core.runs(), 2, "native command restarted");
 
         let (core, mut runtime, mut cfg) = fixture();
         for node in cfg.nodes.values_mut() {
@@ -1337,10 +1380,10 @@ mod tests {
         cfg.artifacts.get_mut("linux-amd64").unwrap().file = "second".to_string();
         cfg.artifacts.get_mut("linux-arm64").unwrap().sha256 = "changed".to_string();
         runtime.up(&cfg).await.unwrap();
-        assert_eq!(core.runs(), 4, "unrelated package/path restarted service");
+        assert_eq!(core.runs(), 2, "unrelated package/path restarted service");
         cfg.artifacts.get_mut("linux-amd64").unwrap().sha256 = "new".to_string();
         runtime.up(&cfg).await.unwrap();
-        assert_eq!(core.runs(), 8, "selected package change not applied");
+        assert_eq!(core.runs(), 4, "selected package change not applied");
     }
 
     #[tokio::test]
@@ -1351,7 +1394,7 @@ mod tests {
         runtime.stage = Some(Arc::new(FailingStage));
         assert!(runtime.up(&cfg).await.is_err());
         assert_eq!(core.terminal(&first[0].terminal).state, "live");
-        assert_eq!(core.runs(), 4);
+        assert_eq!(core.runs(), 2);
     }
 
     #[tokio::test]
@@ -1361,12 +1404,12 @@ mod tests {
         core.hide_services.store(true, Ordering::SeqCst);
         *core.get_err.lock().unwrap() = Some("disconnected".to_string());
         assert!(runtime.up(&cfg).await.is_err());
-        assert_eq!(core.runs(), 4);
+        assert_eq!(core.runs(), 2);
         assert_eq!(core.terminal(&first[0].terminal).state, "live");
 
         *core.get_err.lock().unwrap() = None;
         runtime.up(&cfg).await.unwrap();
-        assert_eq!(core.runs(), 4);
+        assert_eq!(core.runs(), 2);
 
         core.set_machine_state("a", "offline");
         assert!(runtime.up(&cfg).await.is_err());
@@ -1403,7 +1446,7 @@ mod tests {
         let reads = core.machine_reads.load(Ordering::SeqCst);
         core.reconnect_after.store(reads + 1, Ordering::SeqCst);
         let next = runtime.up(&cfg).await.unwrap();
-        assert_eq!(core.runs(), 4);
+        assert_eq!(core.runs(), 2);
         assert_eq!(next[0].terminal, first[0].terminal);
     }
 

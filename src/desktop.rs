@@ -217,6 +217,29 @@ struct TabLocation {
     title: String,
 }
 
+fn space_matches(space: &str, wanted: &str) -> bool {
+    space == wanted || space.ends_with(&format!("/{wanted}"))
+}
+
+fn find_tab<'a>(
+    tabs: &'a BTreeMap<String, TabLocation>,
+    wanted: &str,
+) -> Option<(&'a str, &'a TabLocation)> {
+    if let Some((id, tab)) = tabs.get_key_value(wanted) {
+        return Some((id.as_str(), tab));
+    }
+    let suffix = format!("/{wanted}");
+    let mut matches = tabs
+        .iter()
+        .filter(|(id, _)| id.ends_with(&suffix))
+        .map(|(id, tab)| (id.as_str(), tab));
+    let first = matches.next()?;
+    if matches.next().is_some() {
+        return None;
+    }
+    Some(first)
+}
+
 pub async fn retry_titles() -> Result<()> {
     let dir = state_dir()?;
     retry_titles_in(&dir, None).await
@@ -271,10 +294,10 @@ pub(crate) async fn retry_titles_in(dir: &Path, app_override: Option<&Path>) -> 
     let mut finished = Vec::new();
     let mut tried_space: BTreeMap<String, bool> = BTreeMap::new();
     for view in ordered_titles(&snapshot) {
-        let Some(tab) = tabs.get(&view.tab_id) else {
+        let Some((tab_id, tab)) = find_tab(&tabs, &view.tab_id) else {
             continue;
         };
-        if tab.space != view.space_id {
+        if !space_matches(&tab.space, &view.space_id) {
             continue;
         }
         if spaces.get(&tab.space).map(String::as_str) != Some("herdr-compose")
@@ -285,8 +308,8 @@ pub(crate) async fn retry_titles_in(dir: &Path, app_override: Option<&Path>) -> 
                 spaces.insert(tab.space.clone(), "herdr-compose".to_string());
             }
         }
-        let tab_ok = tab.title == view.title
-            || rename(&executable, "tab.rename", &view.tab_id, &view.title).await;
+        let tab_ok =
+            tab.title == view.title || rename(&executable, "tab.rename", tab_id, &view.title).await;
         if tab_ok && spaces.get(&tab.space).map(String::as_str) == Some("herdr-compose") {
             finished.push(view);
         }
@@ -447,6 +470,41 @@ mod tests {
         write_script(&want, "#!/bin/sh\nexit 0\n");
         let found = find_desktop_app_in(Some(bin.as_os_str()), Some(dir.path())).unwrap();
         assert_eq!(found, want);
+    }
+
+    #[tokio::test]
+    async fn titles_apply_remote_machine_ids() {
+        let dir = TempDir::new().unwrap();
+        let log = dir.path().join("calls");
+        let app = dir.path().join("herdr-app");
+        write_script(
+            &app,
+            &format!(
+                "#!/bin/sh\nprintf '%s\\n' \"$@\" >> '{}'\nif [ \"$1\" = ls ]; then printf '%s' '{{\"spaces\":[{{\"id\":\"pclab2/sp\",\"name\":\"root\",\"tabs\":[{{\"id\":\"pclab2/tb\",\"name\":\"1\"}}]}}]}}'; exit; fi\n",
+                log.display()
+            ),
+        );
+        queue_titles_in(
+            dir.path(),
+            &[View {
+                space_id: "sp".to_string(),
+                tab_id: "tb".to_string(),
+                title: "02 pclab2".to_string(),
+            }],
+        )
+        .unwrap();
+        retry_titles_in(dir.path(), Some(&app)).await.unwrap();
+
+        let calls = fs::read_to_string(&log).unwrap();
+        assert!(
+            calls.contains(r#"{"id":"pclab2/sp","name":"herdr-compose"}"#),
+            "{calls}"
+        );
+        assert!(
+            calls.contains(r#"{"id":"pclab2/tb","name":"02 pclab2"}"#),
+            "{calls}"
+        );
+        assert_eq!(fs::read_to_string(title_file_in(dir.path())).unwrap(), "[]");
     }
 
     #[tokio::test]
