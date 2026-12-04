@@ -1,0 +1,21 @@
+# Same sample as the repo-root herdr-compose.yml — kept under demo/peri-sandbox
+# so operators can `cd demo/peri-sandbox` next to the sim helpers.
+version: 1
+name: peri-sandbox
+nodes:
+  box-a:
+    ssh: user@host-a.example
+    command: ["/opt/peri/bin/peri-sandbox", "serve"]
+    env:
+      PERI_SANDBOX_NODE_ID: box-a
+      PERI_SWARM_BUN_TOKEN: "replace-worker-a-token"
+      PERI_SWARM_SANDBOXES_ROOT: "/var/lib/peri/sandboxes-box-a"
+    ports: ["18081:8081"]
+  box-b:
+    ssh: user@host-b.example
+    command: ["/opt/peri/bin/peri-sandbox", "serve"]
+    env:
+      PERI_SANDBOX_NODE_ID: box-b
+      PERI_SWARM_BUN_TOKEN: "replace-worker-b-token"
+      PERI_SWARM_SANDBOXES_ROOT: "/var/lib/peri/sandboxes-box-b"
+    ports: ["18082:8081"]

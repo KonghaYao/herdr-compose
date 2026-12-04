@@ -523,6 +523,41 @@ mod tests {
     }
 
     #[test]
+    fn reads_peri_sandbox_sample() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+        for relative in ["herdr-compose.yml", "demo/peri-sandbox/herdr-compose.yml"] {
+            let cfg = read_config(&root.join(relative)).unwrap();
+            assert_eq!(cfg.name, "peri-sandbox", "{relative}");
+            assert_eq!(cfg.nodes.len(), 2, "{relative}");
+            let a = &cfg.nodes["box-a"];
+            assert_eq!(
+                a.command,
+                vec![
+                    "/opt/peri/bin/peri-sandbox".to_string(),
+                    "serve".to_string()
+                ]
+            );
+            let env = a.env.as_ref().expect("box-a env");
+            assert_eq!(env["PERI_SANDBOX_NODE_ID"], "box-a");
+            assert_eq!(env["PERI_SWARM_BUN_TOKEN"], "replace-worker-a-token");
+            assert_eq!(
+                env["PERI_SWARM_SANDBOXES_ROOT"],
+                "/var/lib/peri/sandboxes-box-a"
+            );
+            let ports = a.ports.as_ref().unwrap();
+            assert_eq!(ports[0].local, 18081);
+            assert_eq!(ports[0].remote, 8081);
+            let b = &cfg.nodes["box-b"];
+            assert_eq!(b.ports.as_ref().unwrap()[0].local, 18082);
+            assert_eq!(b.ports.as_ref().unwrap()[0].remote, 8081);
+            assert_eq!(
+                b.env.as_ref().unwrap()["PERI_SANDBOX_NODE_ID"],
+                "box-b"
+            );
+        }
+    }
+
+    #[test]
     fn rejects_invalid_manifests() {
         let cases = [
             (

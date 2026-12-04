@@ -1,11 +1,29 @@
+# peri-sandbox multi-machine sample for KonghaYao/herdr-compose.
+# Schema: version, name, nodes.<id>.{ssh,command,env,ports}
+# ports are "controller:remote" loopback TCP (both ends 127.0.0.1).
+#
+# Ops: herdr-compose up → curl healthz on controller ports → start
+# peri-sandbox controller façade on :8081 with NODES_FILE generated from
+# these ports → peri-swarm PERI_SWARM_SANDBOX_BASE_URL=http://127.0.0.1:8081
+#
+# command must be an absolute remote path (or an artifact-relative entry).
+# Replace ssh hosts and token placeholders before `up`.
 version: 1
 name: peri-sandbox
 nodes:
   box-a:
-    ssh: kk@node-a.example
-    command: ["/opt/peri/bin/peri-sandbox"]
+    ssh: user@host-a.example
+    command: ["/opt/peri/bin/peri-sandbox", "serve"]
+    env:
+      PERI_SANDBOX_NODE_ID: box-a
+      PERI_SWARM_BUN_TOKEN: "replace-worker-a-token"
+      PERI_SWARM_SANDBOXES_ROOT: "/var/lib/peri/sandboxes-box-a"
     ports: ["18081:8081"]
   box-b:
-    ssh: ops@node-b.example
-    command: ["/srv/peri/bin/peri-sandbox"]
+    ssh: user@host-b.example
+    command: ["/opt/peri/bin/peri-sandbox", "serve"]
+    env:
+      PERI_SANDBOX_NODE_ID: box-b
+      PERI_SWARM_BUN_TOKEN: "replace-worker-b-token"
+      PERI_SWARM_SANDBOXES_ROOT: "/var/lib/peri/sandboxes-box-b"
     ports: ["18082:8081"]
