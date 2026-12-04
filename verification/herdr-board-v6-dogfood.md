@@ -1,6 +1,6 @@
 # herdr-board v6 · 实机 dogfood 记录
 
-2026-12-04 · macOS arm64 · `herdr-board 0.2.3` · Board `0.60.0`（`vb serve`，127.0.0.1:4200）· `hc 0.1.23`
+2026-12-04 · macOS arm64 · `herdr-board 0.2.4` · Board `0.60.0`（`vb serve`，127.0.0.1:4200）· `hc 0.1.23`
 
 本记录只覆盖已实际执行的路径。所有 Board 请求都由 `herdr-board` 自己的 HTTP 客户端发出；没有使用控制端转发，也没有向任何 TUI 输入文字。dogfood 的 scout、builder、critic 是三个独立子代理，各自使用独立的 agent/profile 和状态目录。
 
@@ -94,3 +94,10 @@ v0.2.1 离线测试：herdr-board 129 项通过（1 项 live hc ignored）、her
 - `herdr-compose board -h` 直接嵌入该 skill 正文；`board`/`-h`/`--help` 不需要本机存在 `herdr-board`，普通子命令仍透传参数与退出码。
 - 真实双机链路：本机 macOS 运行 Board；`kk`（macOS arm64）通过 `ssh -R 4488:127.0.0.1:4488` 访问同一 Board。两侧安装 0.2.2 二进制，本机 `run` 创建 goal root 2/entry 3，kk 的 `herdr-compose board` 主动 `next`、`claim`、`progress`、`finish`、`reply`，本机 `next`/`read`/`ack`/`show` 确认 entry completed。该链路使用 loopback + SSH 隧道，是双机数据面实测，不是生产直连拓扑。
 - 本机已安装 `herdr-compose 0.2.2`（mise）和 `herdr-board 0.2.2`（`~/.local/bin`）；kk 已安装同版本二进制。0.2.3 发版后需同步升级以使用内嵌 skill help。
+
+## v0.2.4：Compose 链接 Board 库
+
+- 依赖方向改为 Compose → Board 库单向链接；`herdr-compose board` 进程内调用 Board CLI，Board 不依赖 Compose，独立 `herdr-board` 二进制继续发布。
+- `herdr-compose board version` 输出 `herdr-compose board 0.2.4`；`herdr-compose board next --help` 使用合并程序名；`board -h` 继续输出内嵌 skill。
+- 真实双机回归：本机以 0.2.4 linked 二进制创建 root 2/entry 3；kk 通过 SSH 反向隧道使用 0.2.4 linked `herdr-compose board` 主动 next/claim/progress/finish/reply；本机 show 确认 entry 3 completed，result 来自 kk attempt，reply 11 在 goal root 2。
+- CI 检查改为单向依赖：Compose 必须包含 Board；Board 不得包含 Compose。

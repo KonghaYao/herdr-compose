@@ -23,8 +23,8 @@ const HELP: &str = "herdr-compose — manage native services across Herdr machin
                                    Set up ordinary SSH login independently
   herdr-compose node list [--json]      Show machines registered with Herdr
   herdr-compose start                  Run the local Compose supervisor in the foreground
-  herdr-compose board <command>        Run herdr-board (next, claim, run, accept, ...)
-                                       (HERDR_BOARD_BIN selects the executable)
+  herdr-compose board <command>        Run the linked herdr-board CLI
+                                       (next, claim, run, accept, ...; board -h for the skill)
   herdr-compose version                Print version
 
   -f, --file FILE                      Use FILE instead of ./herdr-compose.yml
@@ -37,13 +37,7 @@ const HELP: &str = "herdr-compose — manage native services across Herdr machin
 async fn main() {
     let args: Vec<String> = env::args().skip(1).collect();
     if args.first().map(String::as_str) == Some("board") {
-        match herdr_compose::board_entry::dispatch(&args[1..]) {
-            Ok(code) => std::process::exit(code),
-            Err(error) => {
-                let _ = writeln!(io::stderr(), "herdr-compose board: {error}");
-                std::process::exit(1);
-            }
-        }
+        std::process::exit(herdr_compose::board_entry::run(&args[1..]) as i32);
     }
     let mut stdout = io::stdout();
     if let Err(error) = run(args, &mut stdout).await {

@@ -1,69 +1,70 @@
-use std::os::unix::fs::PermissionsExt;
-use std::path::PathBuf;
 use std::process::Command;
 
-fn fake_board(dir: &tempfile::TempDir, status: i32) -> PathBuf {
-    let path = dir.path().join("herdr-board");
-    std::fs::write(
-        &path,
-        format!("#!/bin/sh\nprintf 'BOARD:%s\\n' \"$*\"\nexit {status}\n"),
-    )
-    .unwrap();
-    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o700)).unwrap();
-    path
-}
-
 #[test]
-fn board_subcommand_forwards_arguments_and_exit_status() {
-    let dir = tempfile::TempDir::new().unwrap();
-    let board = fake_board(&dir, 7);
-    let output = Command::new(env!("CARGO_BIN_EXE_herdr-compose"))
-        .args([
-            "board",
-            "next",
-            "--json",
-            "-f",
-            "/abs/herdr-board.yml",
-            "--agent",
-            "scout",
-        ])
-        .env("HERDR_BOARD_BIN", &board)
-        .env_remove("HERDR_COMPOSE_FILE")
-        .output()
-        .unwrap();
-    assert_eq!(output.status.code(), Some(7));
-    assert_eq!(
-        String::from_utf8(output.stdout).unwrap(),
-        "BOARD:next --json -f /abs/herdr-board.yml --agent scout\n"
-    );
-}
-
-#[test]
-fn bare_board_shows_embedded_skill_help_without_a_board_binary() {
+fn board_help_shows_embedded_skill() {
     for args in [vec!["board"], vec!["board", "-h"], vec!["board", "--help"]] {
         let output = Command::new(env!("CARGO_BIN_EXE_herdr-compose"))
             .args(&args)
-            .env("HERDR_BOARD_BIN", "/nonexistent/herdr-board")
             .env_remove("HERDR_COMPOSE_FILE")
             .output()
             .unwrap();
         assert_eq!(output.status.code(), Some(0), "{args:?}");
         let stdout = String::from_utf8(output.stdout).unwrap();
         assert!(stdout.contains("herdr-compose board"), "{stdout}");
+        assert!(
+            stdout.contains("Board is linked into herdr-compose"),
+            "{stdout}"
+        );
         assert!(stdout.contains("Hard rule"), "{stdout}");
         assert!(stdout.contains("SKILL.md"), "{stdout}");
     }
 }
 
 #[test]
-fn missing_board_binary_is_actionable() {
+fn board_version_uses_merged_program_name() {
     let output = Command::new(env!("CARGO_BIN_EXE_herdr-compose"))
-        .args(["board", "next"])
-        .env("HERDR_BOARD_BIN", "/nonexistent/herdr-board")
+        .args(["board", "version"])
         .env_remove("HERDR_COMPOSE_FILE")
         .output()
         .unwrap();
-    assert_eq!(output.status.code(), Some(1));
-    let stderr = String::from_utf8(output.stderr).unwrap();
-    assert!(stderr.contains("HERDR_BOARD_BIN"), "{stderr}");
+    assert_eq!(output.status.code(), Some(0));
+    assert_eq!(
+        String::from_utf8(output.stdout).unwrap().trim(),
+        format!("herdr-compose board {}", env!("CARGO_PKG_VERSION"))
+    );
+}
+
+#[test]
+fn board_subcommand_help_is_forwarded_in_process() {
+    let output = Command::new(env!("CARGO_BIN_EXE_herdr-compose"))
+        .args(["board", "next", "--help"])
+        .env_remove("HERDR_COMPOSE_FILE")
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(0));
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    assert!(stdout.contains("herdr-compose board next"), "{stdout}");
+    assert!(stdout.contains("--wait"), "{stdout}");
+}
+
+#[test]
+fn board_flags_after_board_are_board_flags() {
+    let output = Command::new(env!("CARGO_BIN_EXE_herdr-compose"))
+        .args([
+            "board",
+            "-f",
+            "/nonexistent/herdr-board.yml",
+            "--agent",
+            "scout",
+            "whoami",
+            "--json",
+        ])
+        .env_remove("HERDR_COMPOSE_FILE")
+        .env_remove("HERDR_BOARD_FILE")
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(2));
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    assert!(stdout.contains("\"ok\":false"), "{stdout}");
+    assert!(stdout.contains("config_error"), "{stdout}");
 }

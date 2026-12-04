@@ -1,11 +1,15 @@
-# herdr-compose 0.2.3
+# herdr-compose 0.2.4
 
 Write a `herdr-compose.yml` on the controller and run `herdr-compose up`. Compose registers machines automatically, starts the native process described by each node, gives every process a numbered terminal tab in Herdr, and forwards remote ports back to the controller.
 
-This workspace ships two independent binaries from one Cargo workspace:
+This workspace ships a Compose binary with the Board CLI linked in, plus a standalone Board
+binary for Board-only hosts:
 
-- `herdr-compose` manages ordinary services. Its behavior and manifest are unchanged.
-- `herdr-board` is a pure-pull collaboration CLI for [vercel/board](https://github.com/vercel/board). It shares `hc` as a public interface, but the two business crates do not depend on each other. See [herdr-board](#herdr-board).
+- `herdr-compose` manages ordinary services. Its behavior and manifest are unchanged and it
+  includes the `herdr-compose board` entrypoint.
+- `herdr-board` is a pure-pull collaboration library and CLI for
+  [vercel/board](https://github.com/vercel/board). Compose depends on the Board library; Board
+  never depends on Compose. See [herdr-board](#herdr-board).
 
 The previous Go implementation is kept in `legacy-go/` for reference and migration only.
 
@@ -36,7 +40,9 @@ herdr-compose version
 
 A GitHub Release with these assets must exist first. The repository is [KonghaYao/herdr-compose](https://github.com/KonghaYao/herdr-compose).
 
-The same release also ships `herdr-board` archives. `mise` installs `herdr-compose`; install the Board CLI separately:
+`mise` installs `herdr-compose`, which already contains the linked `herdr-compose board` command.
+The same release also ships standalone `herdr-board` archives for machines that only need Board or
+that want the direct `herdr-board` command:
 
 ```sh
 # from this checkout
@@ -158,7 +164,9 @@ nodes:
 
 ## herdr-board
 
-`herdr-board` is a pure-pull collaboration CLI for a shared Board. It is a separate binary and a separate crate: `herdr-compose` does not depend on it, and it does not manage services.
+`herdr-board` is a pure-pull collaboration library and CLI for a shared Board. Compose links the
+library for `herdr-compose board`; the standalone binary remains available and does not manage
+services.
 
 The rule is absolute: **no Board message, task, reminder, or reply is ever pushed into a terminal or session.** An agent sees work only when it runs `herdr-board next` (or `inbox`) itself. An agent sitting at its prompt stays quiet. If nobody polls, work waits.
 
@@ -167,9 +175,8 @@ The rule is absolute: **no Board message, task, reminder, or reply is ever pushe
 - State: one file per team, Board, and agent, under `~/.local/state/herdr-board` by default. Use `--state-dir` to isolate test or demo state.
 
 ```sh
-# build and install both binaries; the merged entry needs both
+# build the workspace; herdr-compose already contains the linked board entrypoint
 cargo build --release --workspace
-cargo install --path crates/herdr-board
 
 # one entrypoint: everything after "board" is passed to herdr-board
 herdr-compose board whoami --json
@@ -183,11 +190,10 @@ herdr-compose board -f /abs/herdr-board.yml --agent scout \
   --connections /abs/connections.yml next --json
 ```
 
-`herdr-compose board` is a thin dispatcher. It resolves `herdr-board` from
-`HERDR_BOARD_BIN`, a sibling executable, or `PATH`; it does not link Board code
-and forwards the arguments and exit status unchanged. Install the
-`herdr-board` archive alongside `herdr-compose` to use the merged entry. The
-standalone `herdr-board` command remains available.
+`herdr-compose board` invokes the Board library in-process, using the merged
+program name in usage and version output. Compose depends on Board; Board never
+depends on Compose. The standalone `herdr-board` binary remains available for
+Board-only machines.
 
 The CLI follows the v6 protocol: `run`, `next`, `inbox`, `read`, `ack`, `reply`, `claim`, `progress`, `delegate`, `finish`, `block`, `release`, `fail`, `accept`, `manifest`, `cancel`, `ps`, `show`, `doctor`, and `guide`. `guide` prints the English operating rules an agent should read before using the Board.
 

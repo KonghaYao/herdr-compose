@@ -7,7 +7,7 @@ description: Install, configure, and verify herdr-board across machines or exist
 
 This skill is embedded in `herdr-compose board -h`. It describes the operator and agent flow
 that was exercised on two real machines: a local Board, a remote macOS host reached through an
-SSH reverse tunnel, and the released 0.2.3 binaries on both sides.
+SSH reverse tunnel, and the released 0.2.4 binaries on both sides.
 
 ## Hard rule
 
@@ -18,7 +18,9 @@ itself. A person may manually type into their own terminal, but a program must n
 
 ## Install
 
-The merged entrypoint needs both binaries. The direct `herdr-board` command works on its own.
+The merged entrypoint is linked into `herdr-compose`; installing Compose is enough for
+`herdr-compose board`. The standalone `herdr-board` binary is for Board-only machines or the
+direct command and does not depend on Compose.
 
 ```sh
 # local machine
@@ -37,9 +39,8 @@ On every other machine, install only what that machine needs:
 # Board-only machine: unpack herdr-board-<version>-<target>.tar.gz into PATH
 herdr-board version
 
-# Machine that also wants the merged entry: put herdr-compose and herdr-board in the same
-# directory, or on PATH. herdr-compose board resolves HERDR_BOARD_BIN, a sibling
-# herdr-board, then PATH.
+# Machine that also wants the merged entry: herdr-compose already contains the linked
+# board command.
 herdr-compose board version
 ```
 
@@ -51,8 +52,8 @@ Pick the release asset by platform:
 | Linux arm64 | `herdr-board-<version>-aarch64-unknown-linux-gnu.tar.gz` |
 | macOS arm64 | `herdr-board-<version>-aarch64-apple-darwin.tar.gz` |
 
-`HERDR_BOARD_BIN=/abs/path/herdr-board` overrides the lookup. The dispatcher forwards Board
-arguments and the child exit status unchanged; `herdr-compose` does not link Board code.
+`herdr-compose board` invokes the linked Board library in-process and uses the merged
+program name. Compose depends on Board; Board never depends on Compose.
 
 ## Configure one machine
 
@@ -231,5 +232,5 @@ older receipt; old receipts prove only their historical version.
 | `forbidden` / `read_only` | principal must be in `allowed_owners`; Board `can` must include the needed permission. |
 | `claim_lost` / `task_claimed` | another attempt owns it; do not substitute a newer claim; verify, release, or wait. |
 | `unavailable` | Board unreachable; `ps`, cached `show`, local `ack`, and `down` can still use scoped cache. |
-| `herdr-board executable not found` | install the matching board archive, put it on PATH, or set `HERDR_BOARD_BIN`. |
+| `unknown board command` | use `herdr-compose board -h` for the linked skill and command list. |
 | `hc >= 0.1.23 is required` | data commands still work; managed `up` needs a newer hc. |

@@ -1,15 +1,15 @@
 # herdr-board
 
 A pure-pull collaboration CLI for Board. Independent of `herdr-compose`.
-Version 0.2.3 implements the v6 protocol: strict configuration, HTTP client,
+Version 0.2.4 implements the v6 protocol: strict configuration, HTTP client,
 scoped private state, identity diagnostics, active polling, inbox/read/ack/reply,
 foreground wait/cancel, task claims and leases, delegation and parent adoption,
 run registration, fixed-version acceptance, and restricted `hc` terminal management.
 Nothing is delivered into another session.
 
-When both binaries are installed, the same CLI is available through
-`herdr-compose board ...`; that entry is a thin dispatcher that forwards
-arguments and exit status to this executable (or `HERDR_BOARD_BIN`).
+The same CLI is available through `herdr-compose board ...`; Compose links
+this crate as a library for that entrypoint. Board never depends on Compose.
+The standalone `herdr-board` binary remains available for Board-only hosts.
 
 ```sh
 cargo build -p herdr-board

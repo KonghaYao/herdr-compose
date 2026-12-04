@@ -4,7 +4,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
 
 use anyhow::Result;
-use clap::{Args, Parser, Subcommand};
+use clap::{Args, CommandFactory, FromArgMatches, Parser, Subcommand};
 use serde_json::{json, Value};
 use time::format_description::well_known::Rfc3339;
 use time::OffsetDateTime;
@@ -871,41 +871,71 @@ fn is_loopback(url: &str) -> bool {
         .is_some_and(|h| matches!(h.as_str(), "localhost" | "127.0.0.1" | "[::1]" | "::1"))
 }
 
+fn clap_exit(
+    error: clap::Error,
+    json_mode: bool,
+    stdout: &mut impl Write,
+    stderr: &mut impl Write,
+) -> u8 {
+    let help = matches!(
+        error.kind(),
+        clap::error::ErrorKind::DisplayHelp | clap::error::ErrorKind::DisplayVersion
+    );
+    if json_mode {
+        let value = if help {
+            json!({"ok":true,"help":error.to_string()})
+        } else {
+            json!({"ok":false,"error":{"code":"usage_error","message":"invalid command arguments; use --help"}})
+        };
+        if writeln!(stdout, "{value}").is_err() {
+            return 1;
+        }
+    } else if help {
+        if write!(stdout, "{error}").is_err() {
+            return 1;
+        }
+    } else {
+        let _ = writeln!(stderr, "usage_error: invalid command arguments; use --help");
+    }
+    if help {
+        0
+    } else {
+        2
+    }
+}
+
 pub fn run() -> u8 {
-    run_from(std::env::args_os(), &mut io::stdout(), &mut io::stderr())
+    run_from_as(
+        "herdr-board",
+        std::env::args_os(),
+        &mut io::stdout(),
+        &mut io::stderr(),
+    )
 }
 pub fn run_from(
     args: impl IntoIterator<Item = OsString>,
     stdout: &mut impl Write,
     stderr: &mut impl Write,
 ) -> u8 {
+    run_from_as("herdr-board", args, stdout, stderr)
+}
+pub fn run_from_as(
+    program: &str,
+    args: impl IntoIterator<Item = OsString>,
+    stdout: &mut impl Write,
+    stderr: &mut impl Write,
+) -> u8 {
+    let program: &'static str = Box::leak(program.to_owned().into_boxed_str());
     let args: Vec<_> = args.into_iter().collect();
     let json_mode = args.iter().any(|v| v == "--json");
-    let cli = match Cli::try_parse_from(args) {
+    let command = Cli::command().name(program);
+    let matches = match command.try_get_matches_from(args) {
+        Ok(matches) => matches,
+        Err(error) => return clap_exit(error, json_mode, stdout, stderr),
+    };
+    let cli = match Cli::from_arg_matches(&matches) {
         Ok(cli) => cli,
-        Err(error) => {
-            let help = matches!(
-                error.kind(),
-                clap::error::ErrorKind::DisplayHelp | clap::error::ErrorKind::DisplayVersion
-            );
-            if json_mode {
-                let value = if help {
-                    json!({"ok":true,"help":error.to_string()})
-                } else {
-                    json!({"ok":false,"error":{"code":"usage_error","message":"invalid command arguments; use --help"}})
-                };
-                if writeln!(stdout, "{value}").is_err() {
-                    return 1;
-                }
-            } else if help {
-                if write!(stdout, "{error}").is_err() {
-                    return 1;
-                }
-            } else {
-                let _ = writeln!(stderr, "usage_error: invalid command arguments; use --help");
-            }
-            return if help { 0 } else { 2 };
-        }
+        Err(error) => return clap_exit(error, json_mode, stdout, stderr),
     };
     match execute(&cli) {
         Ok(value) => {
@@ -914,7 +944,7 @@ pub fn run_from(
             } else if let Some(guide) = value.get("guide").and_then(Value::as_str) {
                 guide.to_owned()
             } else if matches!(cli.command, Command::Version) {
-                format!("herdr-board {VERSION}")
+                format!("{program} {VERSION}")
             } else {
                 serde_json::to_string_pretty(&value).unwrap_or_else(|_| "output unavailable".into())
             };
