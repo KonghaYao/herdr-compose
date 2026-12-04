@@ -39,17 +39,20 @@ fn board_subcommand_forwards_arguments_and_exit_status() {
 }
 
 #[test]
-fn bare_board_subcommand_requests_help() {
-    let dir = tempfile::TempDir::new().unwrap();
-    let board = fake_board(&dir, 0);
-    let output = Command::new(env!("CARGO_BIN_EXE_herdr-compose"))
-        .arg("board")
-        .env("HERDR_BOARD_BIN", &board)
-        .env_remove("HERDR_COMPOSE_FILE")
-        .output()
-        .unwrap();
-    assert_eq!(output.status.code(), Some(0));
-    assert_eq!(String::from_utf8(output.stdout).unwrap(), "BOARD:--help\n");
+fn bare_board_shows_embedded_skill_help_without_a_board_binary() {
+    for args in [vec!["board"], vec!["board", "-h"], vec!["board", "--help"]] {
+        let output = Command::new(env!("CARGO_BIN_EXE_herdr-compose"))
+            .args(&args)
+            .env("HERDR_BOARD_BIN", "/nonexistent/herdr-board")
+            .env_remove("HERDR_COMPOSE_FILE")
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(0), "{args:?}");
+        let stdout = String::from_utf8(output.stdout).unwrap();
+        assert!(stdout.contains("herdr-compose board"), "{stdout}");
+        assert!(stdout.contains("Hard rule"), "{stdout}");
+        assert!(stdout.contains("SKILL.md"), "{stdout}");
+    }
 }
 
 #[test]

@@ -1,6 +1,6 @@
 # herdr-board v6 · 实机 dogfood 记录
 
-2026-12-04 · macOS arm64 · `herdr-board 0.2.2` · Board `0.60.0`（`vb serve`，127.0.0.1:4200）· `hc 0.1.23`
+2026-12-04 · macOS arm64 · `herdr-board 0.2.3` · Board `0.60.0`（`vb serve`，127.0.0.1:4200）· `hc 0.1.23`
 
 本记录只覆盖已实际执行的路径。所有 Board 请求都由 `herdr-board` 自己的 HTTP 客户端发出；没有使用控制端转发，也没有向任何 TUI 输入文字。dogfood 的 scout、builder、critic 是三个独立子代理，各自使用独立的 agent/profile 和状态目录。
 
@@ -87,3 +87,10 @@ v0.2.1 离线测试：herdr-board 129 项通过（1 项 live hc ignored）、her
 - `HERDR_BOARD_BIN` 可显式指定可执行文件；两者未同时安装时给出可操作的错误。
 - 修复 `ps` 在 Board ready 结果为空但 cursor 非空时误报 `ready_truncated:true`；改为 21 条探针判断。
 - 同一入口下继续完成两个 subagent 的 Board 联动：scout 创建/委派，builder 发现/认领/完成/回复，scout 读取并 ack。
+
+## v0.2.3：项目 skill 与双机实测
+
+- 新增 `.claude/skills/herdr-board/SKILL.md`，记录安装、每机配置、身份核对、跨机任务、已有 agent 窗口接入、验收、故障排查与纯拉取约束。
+- `herdr-compose board -h` 直接嵌入该 skill 正文；`board`/`-h`/`--help` 不需要本机存在 `herdr-board`，普通子命令仍透传参数与退出码。
+- 真实双机链路：本机 macOS 运行 Board；`kk`（macOS arm64）通过 `ssh -R 4488:127.0.0.1:4488` 访问同一 Board。两侧安装 0.2.2 二进制，本机 `run` 创建 goal root 2/entry 3，kk 的 `herdr-compose board` 主动 `next`、`claim`、`progress`、`finish`、`reply`，本机 `next`/`read`/`ack`/`show` 确认 entry completed。该链路使用 loopback + SSH 隧道，是双机数据面实测，不是生产直连拓扑。
+- 本机已安装 `herdr-compose 0.2.2`（mise）和 `herdr-board 0.2.2`（`~/.local/bin`）；kk 已安装同版本二进制。0.2.3 发版后需同步升级以使用内嵌 skill help。

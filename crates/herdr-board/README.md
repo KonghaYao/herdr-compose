@@ -1,7 +1,7 @@
 # herdr-board
 
 A pure-pull collaboration CLI for Board. Independent of `herdr-compose`.
-Version 0.2.2 implements the v6 protocol: strict configuration, HTTP client,
+Version 0.2.3 implements the v6 protocol: strict configuration, HTTP client,
 scoped private state, identity diagnostics, active polling, inbox/read/ack/reply,
 foreground wait/cancel, task claims and leases, delegation and parent adoption,
 run registration, fixed-version acceptance, and restricted `hc` terminal management.

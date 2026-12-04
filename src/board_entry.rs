@@ -1,8 +1,11 @@
 use std::env;
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use anyhow::{anyhow, bail, Result};
+
+const BOARD_SKILL: &str = include_str!("../.claude/skills/herdr-board/SKILL.md");
 
 /// Runs the Board CLI for `herdr-compose board ...`.
 ///
@@ -10,12 +13,15 @@ use anyhow::{anyhow, bail, Result};
 /// not link Board code. It resolves the `herdr-board` executable and forwards
 /// the arguments and exit status unchanged.
 pub fn dispatch(args: &[String]) -> Result<i32> {
+    if args.is_empty() || (args.len() == 1 && matches!(args[0].as_str(), "-h" | "--help" | "help"))
+    {
+        let mut stdout = std::io::stdout();
+        stdout.write_all(help_text().as_bytes())?;
+        stdout.flush()?;
+        return Ok(0);
+    }
     let binary = resolve_board_bin()?;
-    let forwarded: Vec<String> = if args.is_empty() {
-        vec!["--help".to_string()]
-    } else {
-        args.to_vec()
-    };
+    let forwarded = args.to_vec();
     let status = Command::new(&binary)
         .args(&forwarded)
         .status()
@@ -28,6 +34,20 @@ pub fn dispatch(args: &[String]) -> Result<i32> {
         }
     }
     Ok(status.code().unwrap_or(1))
+}
+
+pub fn help_text() -> String {
+    let body = BOARD_SKILL
+        .strip_prefix("---\n")
+        .and_then(|rest| rest.split_once("\n---\n"))
+        .map(|(_, body)| body)
+        .unwrap_or(BOARD_SKILL);
+    format!(
+        "herdr-compose board — pure-pull Board collaboration\n\n\
+         Usage: herdr-compose board <command> [options]\n\
+         herdr-compose board -h | --help\n\n\
+         This help embeds .claude/skills/herdr-board/SKILL.md.\n\n{body}"
+    )
 }
 
 pub fn resolve_board_bin() -> Result<PathBuf> {

@@ -1,4 +1,4 @@
-# herdr-compose 0.2.2
+# herdr-compose 0.2.3
 
 Write a `herdr-compose.yml` on the controller and run `herdr-compose up`. Compose registers machines automatically, starts the native process described by each node, gives every process a numbered terminal tab in Herdr, and forwards remote ports back to the controller.
 
