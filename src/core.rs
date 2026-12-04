@@ -508,12 +508,16 @@ mod tests {
 
     fn install_fixture(dir: &TempDir, script: &str) -> String {
         let path = dir.path().join("hc");
-        let mut file = fs::File::create(&path).unwrap();
+        let temporary = dir.path().join("hc.tmp");
+        let mut file = fs::File::create(&temporary).unwrap();
         file.write_all(script.as_bytes()).unwrap();
         file.sync_all().unwrap();
         file.set_permissions(fs::Permissions::from_mode(0o700))
             .unwrap();
         drop(file);
+        // Publish the complete executable atomically: exec never observes a
+        // file that is still open for writing.
+        fs::rename(&temporary, &path).unwrap();
         path.to_string_lossy().into_owned()
     }
 
