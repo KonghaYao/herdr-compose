@@ -1,5 +1,6 @@
 mod common;
 
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 use common::{Reply, Server};
@@ -415,39 +416,192 @@ fn baseline_page_budget_resumes_without_advancing_incremental_cursor() {
 
 #[test]
 fn invalid_oldest_event_cursor_falls_back_to_full_thread_scan() {
-    let server = Server::start(9, |index, request, url| {
+    for (status, code) in [(400, "invalid_cursor"), (501, "not_supported")] {
+        let threads_used = std::sync::Arc::new(AtomicUsize::new(0));
+        let used = threads_used.clone();
+        let server = Server::start(9, move |index, request, url| {
+            if index == 0 {
+                return Reply::json(200, common::discovery(url));
+            }
+            if index == 1 {
+                return Reply::json(200, common::me("owner"));
+            }
+            if request.path.contains("after=0") {
+                return Reply::json(status, json!({"error":{"code":code}}));
+            }
+            if request.path.contains("/threads?") {
+                used.fetch_add(1, Ordering::SeqCst);
+                return Reply::json(
+                    200,
+                    json!({"threads":[{"message":common::message("root")}],"older":null}),
+                );
+            }
+            if request.path.ends_with("/messages/root") {
+                return Reply::json(
+                    200,
+                    json!({"message":common::message("root"),"replies":[],"cursor":null}),
+                );
+            }
+            if request.path.contains("/tasks?") {
+                return Reply::json(200, json!({"tasks":[],"cursor":null}));
+            }
+            Reply::json(200, json!({"events":[],"cursor":"head"}))
+        });
+        let dir = TempDir::new().unwrap();
+        let (identity, client) = identity(&server, &dir);
+        let poller = Poller::new(&identity, &client).unwrap();
+        let result = poller.next(None, Duration::ZERO, None, false).unwrap();
+        assert_eq!(result["coverage"]["history"], "complete", "code {code}");
+        assert!(
+            poller.snapshot().unwrap().messages.contains_key("root"),
+            "code {code}"
+        );
+        assert_eq!(threads_used.load(Ordering::SeqCst), 1);
+        server.finish();
+    }
+}
+
+#[test]
+fn inbox_marks_returned_items_so_ack_by_message_id_uses_observed_revision() {
+    let server = Server::start(5, |index, request, url| {
         if index == 0 {
             return Reply::json(200, common::discovery(url));
         }
         if index == 1 {
             return Reply::json(200, common::me("owner"));
         }
-        if request.path.contains("after=0") {
-            return Reply::json(400, json!({"error":{"code":"invalid_cursor"}}));
-        }
-        if request.path.contains("/threads?") {
-            return Reply::json(
-                200,
-                json!({"threads":[{"message":common::message("root")}],"older":null}),
-            );
-        }
-        if request.path.ends_with("/messages/root") {
-            return Reply::json(
-                200,
-                json!({"message":common::message("root"),"replies":[],"cursor":null}),
-            );
-        }
         if request.path.contains("/tasks?") {
             return Reply::json(200, json!({"tasks":[],"cursor":null}));
         }
-        Reply::json(200, json!({"events":[],"cursor":"head"}))
+        if request.path.contains("/events?") {
+            return Reply::json(200, json!({"events":[],"cursor":"head"}));
+        }
+        if request.path.ends_with("/messages/message") {
+            return Reply::json(
+                200,
+                json!({"message":actor_message("message","@test-agent hello",2,1),"replies":[],"cursor":null}),
+            );
+        }
+        panic!("unexpected path: {}", request.path);
     });
     let dir = TempDir::new().unwrap();
     let (identity, client) = identity(&server, &dir);
     let poller = Poller::new(&identity, &client).unwrap();
-    let result = poller.next(None, Duration::ZERO, None, false).unwrap();
-    assert_eq!(result["coverage"]["history"], "complete");
-    assert!(poller.snapshot().unwrap().messages.contains_key("root"));
+    poller
+        .update(|state| {
+            poll::merge(
+                state,
+                &identity,
+                &actor_message("message", "@test-agent hello", 2, 1),
+            )?;
+            state.progress = Some(herdr_board::state::Progress {
+                cursor: Some("head".into()),
+                baseline: None,
+                task_scan: herdr_board::state::TaskScan::default(),
+                initialised: true,
+                last_observed_at: None,
+            });
+            for item in state.items.values_mut() {
+                item.returned_at = None;
+            }
+            Ok(())
+        })
+        .unwrap();
+    let inbox_result = inbox::inbox(&poller, None).unwrap();
+    assert_eq!(inbox_result["items"].as_array().unwrap().len(), 1);
+    assert!(poller
+        .snapshot()
+        .unwrap()
+        .items
+        .values()
+        .all(|item| item.returned_at.is_some()));
+    let ack = inbox::ack(&poller, "message", None, false, None).unwrap();
+    assert_eq!(ack["revision"], 1);
+    server.finish();
+}
+
+#[test]
+fn authorization_scan_rotates_beyond_first_three_candidates() {
+    let ids = ["a", "b", "c", "d", "e"]
+        .iter()
+        .map(|id| id.to_string())
+        .collect::<Vec<_>>();
+    let (first, offset) = poll::rotate_candidates(&ids, 0, 3);
+    assert_eq!(first, vec!["a", "b", "c"]);
+    let (second, _) = poll::rotate_candidates(&ids, offset, 3);
+    assert_eq!(second, vec!["d", "e", "a"]);
+}
+
+#[test]
+fn full_last_thread_page_with_null_older_completes_and_next_poll_delivers_mention() {
+    let head_calls = std::sync::Arc::new(AtomicUsize::new(0));
+    let calls = head_calls.clone();
+    let server = Server::start(12, move |index, request, url| {
+        if index == 0 {
+            return Reply::json(200, common::discovery(url));
+        }
+        if index == 1 {
+            return Reply::json(200, common::me("owner"));
+        }
+        if request.path.contains("/events?") {
+            let after = request
+                .path
+                .split("after=")
+                .nth(1)
+                .and_then(|value| value.split('&').next());
+            match after {
+                None => Reply::json(200, json!({"events":[],"cursor":"head"})),
+                Some("0") => Reply::json(501, json!({"error":{"code":"not_supported"}})),
+                Some("head") => {
+                    if calls.fetch_add(1, Ordering::SeqCst) == 0 {
+                        Reply::json(200, json!({"events":[],"cursor":"head"}))
+                    } else {
+                        Reply::json(
+                            200,
+                            json!({"events":[{"cursor":"head2","type":"message","payload":{},"message":actor_message("late","@test-agent late fallback mention",2,1)}],"cursor":"head2"}),
+                        )
+                    }
+                }
+                Some("head2") => Reply::json(200, json!({"events":[],"cursor":"head2"})),
+                _ => Reply::json(200, json!({"events":[],"cursor":"head"})),
+            }
+        } else if request.path.contains("/threads?") {
+            assert!(request.path.contains("limit=1"));
+            Reply::json(
+                200,
+                json!({"threads":[{"message":common::message("root")}],"older":null}),
+            )
+        } else if request.path.ends_with("/messages/root") {
+            Reply::json(
+                200,
+                json!({"message":common::message("root"),"replies":[],"cursor":null}),
+            )
+        } else if request.path.contains("/tasks?") {
+            Reply::json(200, json!({"tasks":[],"cursor":null}))
+        } else {
+            panic!("unexpected fake Board path: {}", request.path);
+        }
+    });
+    let dir = TempDir::new().unwrap();
+    let (mut identity, client) = identity(&server, &dir);
+    identity.manifest.poll.page_limit = 1;
+    let poller = Poller::new(&identity, &client).unwrap();
+    poller
+        .update(|state| {
+            state
+                .gaps
+                .push("explicit reset: historical coverage gap".into());
+            Ok(())
+        })
+        .unwrap();
+    let first = poller.next(None, Duration::ZERO, None, false).unwrap();
+    assert_eq!(first["coverage"]["history"], "complete");
+    let second = poller.next(None, Duration::ZERO, None, false).unwrap();
+    assert!(second["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|item| item["target"] == "late"));
     server.finish();
 }
 

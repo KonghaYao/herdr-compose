@@ -1,7 +1,7 @@
 # herdr-board
 
 A pure-pull collaboration CLI for Board. Independent of `herdr-compose`.
-Version 0.2.0 implements the v6 protocol: strict configuration, HTTP client,
+Version 0.2.1 implements the v6 protocol: strict configuration, HTTP client,
 scoped private state, identity diagnostics, active polling, inbox/read/ack/reply,
 foreground wait/cancel, task claims and leases, delegation and parent adoption,
 run registration, fixed-version acceptance, and restricted `hc` terminal management.
@@ -110,7 +110,9 @@ principal level: two profiles of one principal do not satisfy it. A newer
 authorized manifest supersedes an older receipt; old receipts prove only their
 historical version.
 
-`ps` and `cancel` read local state without contacting Board or hc. `show` is
+`ps` reads local state, may query Board read-only for the current ready task
+list and hc metadata for owned terminals, and falls back to cached values with
+explicit freshness. It never advances cursors. `cancel` is local. `show` is
 read-only and never advances cursors. `up` writes a versioned runtime descriptor
 per agent (no token, no Board content); `down` sets a stopped generation, cancels
 local waits, releases active attempts where possible, and stops only terminals it
@@ -148,9 +150,13 @@ real Board service or external network is needed.
   plans for the same parent/epoch are refused rather than merged into one
   adoption manifest; finish them separately or use a future consolidated
   handoff format.
-- Offline operation is limited to `ps`, `cancel`, cached `show`, and local `ack`
-  (without `--receipt`) from cached, scope-checked state. `next`, `inbox`, `read`,
-  and receipt posting still require a reachable Board to verify identity.
+- Offline operation is limited to `ps`, `cancel`, cached `show`, `down`, and
+  local `ack` (without `--receipt`) from cached, scope-checked state. `next`,
+  `inbox`, `read`, and receipt posting still require a reachable Board to verify
+  identity.
+- The scoped state records the configured machine name but does not prove the
+  actual host/core identity. Do not copy a state file to another machine while
+  claims or managed terminals are open; verify and release them first.
 - Runtime descriptors are written locally per agent; remote descriptor
   distribution is not implemented.
 - Cross-machine managed TUI acceptance and remote runtime-descriptor delivery

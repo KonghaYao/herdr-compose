@@ -275,18 +275,99 @@ fn labels(poller: &Poller<'_>, agent: &str, instance: &str) -> Result<BTreeMap<S
         ("herdr.instance".into(), instance.into()),
     ]))
 }
-fn stored_labels(
-    poller: &Poller<'_>,
+fn stored_labels_in(
+    state: &crate::state::State,
     terminal: &ManagedTerminal,
 ) -> Result<BTreeMap<String, String>> {
-    poller
-        .snapshot()?
+    state
         .operations
         .get(&format!("terminal-labels/{}", terminal.instance))
         .cloned()
         .map(serde_json::from_value)
         .transpose()?
         .ok_or_else(|| anyhow!("ownership_mismatch: immutable terminal label receipt is missing"))
+}
+fn stored_labels(
+    poller: &Poller<'_>,
+    terminal: &ManagedTerminal,
+) -> Result<BTreeMap<String, String>> {
+    stored_labels_in(&poller.snapshot()?, terminal)
+}
+
+pub fn down_cached(
+    store: &crate::state::StateStore,
+    scope: &crate::config::Scope,
+    actor: &str,
+) -> Result<Value> {
+    let snapshot = store
+        .load(scope, actor)?
+        .ok_or_else(|| anyhow!("no cached state; run ps while Board is reachable"))?;
+    store.with_lock(scope, actor, |state| {
+        state.stopped_epoch = Some(state.team_epoch.clone());
+        for wait in state.waits.values_mut() {
+            wait.status = crate::state::WaitStatus::Canceled;
+        }
+        for attempt in state.attempts.values_mut() {
+            if matches!(
+                attempt.status,
+                crate::state::AttemptStatus::Active | crate::state::AttemptStatus::Frozen
+            ) {
+                attempt.status = crate::state::AttemptStatus::Unknown;
+                attempt.frozen_reason =
+                    Some("release pending: Board unavailable during down".into());
+            }
+        }
+        crate::tasks::audit(state, "down", "", "", "cached stop; Board unreachable");
+        Ok(((), true))
+    })?;
+    let core = Core::discover().ok();
+    let mut terminals = Vec::new();
+    let mut pending = Vec::new();
+    for terminal in snapshot.managed_terminals.values() {
+        let Some(core) = core.as_ref() else {
+            pending.push(json!({"agent":terminal.agent,"status":"unknown; hc unavailable"}));
+            continue;
+        };
+        let expected = match stored_labels_in(&snapshot, terminal) {
+            Ok(labels) => labels,
+            Err(_) => {
+                pending.push(
+                    json!({"agent":terminal.agent,"status":"unknown; ownership receipt missing"}),
+                );
+                continue;
+            }
+        };
+        match core.get(&terminal.address) {
+            Ok(current) if current.state != "live" => {
+                store.with_lock(scope, actor, |state| {
+                    state.managed_terminals.remove(&terminal.agent);
+                    Ok(((), true))
+                })?;
+                terminals.push(json!({"agent":terminal.agent,"status":current.state,"exit_code":current.exit_code}));
+            }
+            Ok(_) => match core.kill_owned(terminal, &expected) {
+                Ok(()) => {
+                    store.with_lock(scope, actor, |state| {
+                        state.managed_terminals.remove(&terminal.agent);
+                        Ok(((), true))
+                    })?;
+                    terminals.push(json!({"agent":terminal.agent,"status":"stopped"}));
+                }
+                Err(_) => pending.push(json!({"agent":terminal.agent,"status":"unknown; ownership or machine unavailable"})),
+            },
+            Err(_) => pending.push(json!({"agent":terminal.agent,"status":"unknown; machine unreachable or metadata unavailable"})),
+        }
+    }
+    Ok(json!({
+        "ok":true,
+        "source":"cache",
+        "board":"unreachable",
+        "stopped_epoch":snapshot.team_epoch,
+        "terminals":terminals,
+        "pending":pending,
+        "board_service":"unchanged",
+        "external_sessions":"unchanged"
+    }))
 }
 
 pub fn up(poller: &Poller<'_>, dry_run: bool) -> Result<Value> {

@@ -1,6 +1,6 @@
 # herdr-board v6 · 实机 dogfood 记录
 
-2026-12-04 · macOS arm64 · `herdr-board 0.2.0` · Board `0.60.0`（`vb serve`，127.0.0.1:4200）· `hc 0.1.23`
+2026-12-04 · macOS arm64 · `herdr-board 0.2.1` · Board `0.60.0`（`vb serve`，127.0.0.1:4200）· `hc 0.1.23`
 
 本记录只覆盖已实际执行的路径。所有 Board 请求都由 `herdr-board` 自己的 HTTP 客户端发出；没有使用控制端转发，也没有向任何 TUI 输入文字。dogfood 的 scout、builder、critic 是三个独立子代理，各自使用独立的 agent/profile 和状态目录。
 
@@ -60,3 +60,23 @@
 - 远端 runtime descriptor 分发未实现；descriptor 写在执行 `up` 的机器上。
 - 同一 principal 的不同 profile 不满足独立复核；本次 dogfood 因此只能验证拒绝路径，成功验收路径用无独立复核任务的场景单独验证。
 - 跨机观察只报告本地能查到的记录；不可达来源显示 unknown/partial，不推断在线状态。
+
+## v0.2.1：独立验证后的修复
+
+v0.2.0 发布后，独立验证代理在真实 Board 契约与 mock/探针上确认了以下问题；v0.2.1 已修复并增加回归测试：
+
+- 线程 fallback 在最后一页恰好满页时永不完成；501 `not_supported` 未触发线程扫描。
+- 独立复核曾可被伪造的任务 `result.by` 绕过；现在只采用权威 `task.completed` 事件 actor。
+- 多个 `delegate` 计划现在生成一个 consolidated handoff manifest，子任务按 `herdr.plan`/`herdr.digest` 采纳。
+- 对已 Completed/Released/Failed 的 attempt 执行 fail/block/progress/delegate 不再把它改成 Frozen。
+- 完成事件分页从任务根消息 ID 锚定，不再假设 cursor 可以为 `0`。
+- `read`/`reply`/`show`/`manifest`/`accept` 拒绝配置频道之外的线程。
+- `finish` 可在本地 Active、Board 已完成且持久化结果一致时恢复；release 的不确定结果返回 `released_or_unknown` 并重试一次。
+- 验收扫描所有 actor 的 receipt，处理跨 acceptor 冲突和 supersedes 链；只在本 thread 的 gap/pending 上阻止签收；task 目标必须 completed；`publish_manifest` 正确报告 `current`。
+- `inbox` 写入 `returned_at`，随后可按消息 ID 本地 ack。
+- `next --reset` 保留 attempts、waits、terminals、handoffs、acceptances、operations、messages、acks。
+- `down` 在 Board 不可达时仍登记停止代次、取消 waits、标记 attempts pending 并处理 owned terminals。
+- 授权刷新轮转候选；run registration 校验 acceptor；普通父任务的替换清单回退到 `herdr.parent`。
+- Compose 测试夹具写入后显式 sync/drop，修复 CI 的 `Text file busy` 波动。
+
+v0.2.1 离线测试：herdr-board 129 项通过（1 项 live hc ignored）、herdr-compose 69 项通过；fmt/clippy 通过。

@@ -129,6 +129,14 @@ fn accept_fixed_manifest_then_idempotent_retry_without_second_post() {
     let dir = TempDir::new().unwrap();
     let (identity, client) = setup(&server, &dir);
     let poller = Poller::new(&identity, &client).unwrap();
+    poller
+        .update(|state| {
+            state
+                .gaps
+                .push("explicit reset on an unrelated thread".into());
+            Ok(())
+        })
+        .unwrap();
     let first = handoff::accept(&poller, "task", "manifest", &digest, None).unwrap();
     assert_eq!(first["duplicate"], false);
     let second = handoff::accept(&poller, "task", "manifest", &digest, None).unwrap();
@@ -196,13 +204,36 @@ fn independent_review_requires_different_completion_principal() {
         fixed["digest"] = json!(digest);
         let expected = fixed.clone();
         let server = Server::start(
-            if case == "executor" { 6 } else { 7 },
+            if case == "executor" { 9 } else { 10 },
             move |index, request, url| {
                 if let Some(reply) = identity_response(index, url) {
                     return reply;
                 }
                 if request.path.contains("/events?") {
-                    let (actor, payload) = if case == "fallback" {
+                    let after = request
+                        .path
+                        .split("after=")
+                        .nth(1)
+                        .and_then(|value| value.split('&').next())
+                        .unwrap_or_default();
+                    let re = request
+                        .path
+                        .split("re=")
+                        .nth(1)
+                        .and_then(|value| value.split('&').next())
+                        .unwrap_or_default();
+                    if after == "0" {
+                        return Reply::json(400, json!({"error":{"code":"invalid_cursor"}}));
+                    }
+                    if after != re {
+                        return Reply::json(200, json!({"events":[],"cursor":after}));
+                    }
+                    let (actor, payload) = if re == "task" {
+                        (
+                            json!({"id":"executor","kind":"principal","handle":"executor","name":"Executor","verified":true}),
+                            json!({}),
+                        )
+                    } else if case == "fallback" {
                         (json!({}), json!({"by":{"principal":"reviewer"}}))
                     } else {
                         (
@@ -210,9 +241,10 @@ fn independent_review_requires_different_completion_principal() {
                             json!({}),
                         )
                     };
+                    let cursor = format!("next-{re}");
                     return Reply::json(
                         200,
-                        json!({"events":[{"cursor":"0","type":"task.completed","payload":payload,"actor":actor}],"cursor":"0"}),
+                        json!({"events":[{"cursor":cursor,"type":"task.completed","payload":payload,"actor":actor}],"cursor":cursor}),
                     );
                 }
                 if request.path.ends_with("/review") {
@@ -243,6 +275,278 @@ fn independent_review_requires_different_completion_principal() {
         let poller = Poller::new(&identity, &client).unwrap();
         let result = handoff::accept(&poller, "task", "manifest", &digest, None);
         assert_eq!(result.is_ok(), case != "executor");
+        server.finish();
+    }
+}
+
+#[test]
+fn forged_result_by_cannot_satisfy_independent_review() {
+    let mut fixed = body();
+    fixed["review"] = json!({"task":"review"});
+    let digest = handoff::manifest_digest(&fixed).unwrap();
+    fixed["digest"] = json!(digest);
+    let expected = fixed.clone();
+    let server = Server::start(9, move |index, request, url| {
+        if let Some(reply) = identity_response(index, url) {
+            return reply;
+        }
+        if request.path.contains("/events?") {
+            let after = request
+                .path
+                .split("after=")
+                .nth(1)
+                .and_then(|value| value.split('&').next())
+                .unwrap_or_default();
+            let re = request
+                .path
+                .split("re=")
+                .nth(1)
+                .and_then(|value| value.split('&').next())
+                .unwrap_or_default();
+            if after == "0" {
+                return Reply::json(400, json!({"error":{"code":"invalid_cursor"}}));
+            }
+            if after != re {
+                return Reply::json(200, json!({"events":[],"cursor":after}));
+            }
+            let cursor = format!("next-{re}");
+            return Reply::json(
+                200,
+                json!({"events":[{"cursor":cursor,"type":"task.completed","payload":{},"actor":{"id":"reviewer","kind":"principal","handle":"reviewer","name":"Reviewer","verified":true}}],"cursor":cursor}),
+            );
+        }
+        if request.path.ends_with("/review") {
+            let mut review = task("review", "completed");
+            review["task"]["result"] = json!("{\"verdict\":\"approve\"}");
+            return response(review, vec![]);
+        }
+        if request.path.ends_with("/manifest") {
+            return response(manifest(&expected), vec![]);
+        }
+        let mut root = task("task", "completed");
+        root["labels"] = json!({"herdr.run":"run"});
+        root["task"]["result"] = json!(
+            json!({"by":"executor+worker","manifest":"adoption","digest":"fixed-plan"}).to_string()
+        );
+        let mut reg = common::message("reg");
+        reg["labels"] = json!({"herdr.registration":"1"});
+        reg["text"]=json!(json!({"root":"task","by":"owner+test-agent","acceptor":"owner+test-agent","independent_review":"required"}).to_string());
+        response(root, vec![manifest(&expected), reg])
+    });
+    let dir = TempDir::new().unwrap();
+    let (identity, client) = setup(&server, &dir);
+    let poller = Poller::new(&identity, &client).unwrap();
+    let error = handoff::accept(&poller, "task", "manifest", &digest, None)
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains("independent_review_required"), "{error}");
+    server.finish();
+}
+
+#[test]
+fn multiple_run_registrations_with_different_acceptors_are_a_coordination_conflict() {
+    let server = Server::start(3, |index, _, url| {
+        if let Some(reply) = identity_response(index, url) {
+            return reply;
+        }
+        let mut root = task("root", "completed");
+        root["labels"] = json!({"herdr.run":"run"});
+        let mut first = common::message("reg1");
+        first["by"]["actor"] = json!("owner+one");
+        first["by"]["principal"] = json!("owner");
+        first["labels"] = json!({"herdr.registration":"1"});
+        first["text"] = json!(
+            json!({"root":"root","entry":"entry","by":"owner+one","acceptor":"owner+one","independent_review":"required"})
+                .to_string()
+        );
+        let mut second = common::message("reg2");
+        second["by"]["actor"] = json!("owner+two");
+        second["by"]["principal"] = json!("owner");
+        second["labels"] = json!({"herdr.registration":"1"});
+        second["text"] = json!(
+            json!({"root":"root","entry":"entry","by":"owner+two","acceptor":"owner+two","independent_review":""})
+                .to_string()
+        );
+        response(root, vec![first, second])
+    });
+    let dir = TempDir::new().unwrap();
+    let (identity, client) = setup(&server, &dir);
+    let poller = Poller::new(&identity, &client).unwrap();
+    let error = handoff::accept(&poller, "root", "manifest", "digest", None)
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains("coordination_conflict"), "{error}");
+    server.finish();
+}
+
+#[test]
+fn review_verdict_for_a_different_digest_is_refused() {
+    let mut fixed = body();
+    fixed["review"] = json!({"task":"review"});
+    let digest = handoff::manifest_digest(&fixed).unwrap();
+    fixed["digest"] = json!(digest);
+    let expected = fixed.clone();
+    let server = Server::start(5, move |index, request, url| {
+        if let Some(reply) = identity_response(index, url) {
+            return reply;
+        }
+        if request.path.contains("/events?") {
+            let after = request
+                .path
+                .split("after=")
+                .nth(1)
+                .and_then(|value| value.split('&').next())
+                .unwrap_or_default();
+            let re = request
+                .path
+                .split("re=")
+                .nth(1)
+                .and_then(|value| value.split('&').next())
+                .unwrap_or_default();
+            if after == "0" {
+                return Reply::json(400, json!({"error":{"code":"invalid_cursor"}}));
+            }
+            if after != re {
+                return Reply::json(200, json!({"events":[],"cursor":after}));
+            }
+            let actor = if re == "task" { "executor" } else { "reviewer" };
+            let cursor = format!("next-{re}");
+            return Reply::json(
+                200,
+                json!({"events":[{"cursor":cursor,"type":"task.completed","payload":{},"actor":{"id":actor,"kind":"principal","handle":actor,"name":"Actor","verified":true}}],"cursor":cursor}),
+            );
+        }
+        if request.path.ends_with("/review") {
+            let mut review = task("review", "completed");
+            review["task"]["result"] =
+                json!(json!({"verdict":"approve","digest":"different"}).to_string());
+            return response(review, vec![]);
+        }
+        if request.path.ends_with("/manifest") {
+            return response(manifest(&expected), vec![]);
+        }
+        let mut root = task("task", "completed");
+        root["labels"] = json!({"herdr.run":"run"});
+        let mut reg = common::message("reg");
+        reg["labels"] = json!({"herdr.registration":"1"});
+        reg["text"]=json!(json!({"root":"task","by":"owner+test-agent","acceptor":"owner+test-agent","independent_review":"required"}).to_string());
+        response(root, vec![manifest(&expected), reg])
+    });
+    let dir = TempDir::new().unwrap();
+    let (identity, client) = setup(&server, &dir);
+    let poller = Poller::new(&identity, &client).unwrap();
+    let error = handoff::accept(&poller, "task", "manifest", &digest, None)
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains("bound to a different"), "{error}");
+    server.finish();
+}
+
+#[test]
+fn receipt_from_another_actor_blocks_unsuperseded_acceptance() {
+    let mut fixed_b = body();
+    let digest_b = handoff::manifest_digest(&fixed_b).unwrap();
+    fixed_b["digest"] = json!(digest_b);
+    let expected_b = fixed_b.clone();
+    let mut fixed_a = body();
+    fixed_a["notes"] = json!("earlier evidence");
+    let digest_a = handoff::manifest_digest(&fixed_a).unwrap();
+    fixed_a["digest"] = json!(digest_a);
+    let server = Server::start(4, move |index, request, url| {
+        if let Some(reply) = identity_response(index, url) {
+            return reply;
+        }
+        if request.path.ends_with("/manifest-b") {
+            return response(manifest(&expected_b), vec![]);
+        }
+        let mut manifest_a = manifest(&fixed_a);
+        manifest_a["id"] = json!("manifest-a");
+        let mut receipt = common::message("receipt-a");
+        receipt["by"]["actor"] = json!("owner+other");
+        receipt["by"]["principal"] = json!("owner");
+        receipt["labels"] = json!({"herdr.acceptance":"1"});
+        receipt["text"] = json!(
+            json!({"manifest":"manifest-a","manifest_revision":1,"digest":digest_a}).to_string()
+        );
+        response(task("task", "completed"), vec![manifest_a, receipt])
+    });
+    let dir = TempDir::new().unwrap();
+    let (identity, client) = setup(&server, &dir);
+    let poller = Poller::new(&identity, &client).unwrap();
+    let error = handoff::accept(&poller, "task", "manifest-b", &digest_b, None)
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains("acceptance_conflict"), "{error}");
+    server.finish();
+}
+
+#[test]
+fn publish_manifest_reports_not_current_when_a_newer_authorized_manifest_exists() {
+    let server = Server::start(6, move |index, request, url| {
+        if let Some(reply) = identity_response(index, url) {
+            return reply;
+        }
+        match index {
+            2 => {
+                let mut newer = common::message("newer-manifest");
+                newer["labels"] = json!({"herdr.manifest":"1"});
+                newer["text"] = json!("{}");
+                newer["createdAt"] = json!("2026-01-03T00:00:00Z");
+                response(task("task", "completed"), vec![newer])
+            }
+            3 | 4 => Reply::json(404, json!({"error":{"code":"post_not_found"}})),
+            _ => {
+                assert_eq!(request.method, "POST");
+                let mut message = common::message("manifest-op");
+                message["re"] = json!("task");
+                message["text"] = request.body["text"].clone();
+                message["labels"] = request.body["labels"].clone();
+                message["createdAt"] = json!("2026-01-02T00:00:00Z");
+                Reply::json(200, json!({"message":message}))
+            }
+        }
+    });
+    let dir = TempDir::new().unwrap();
+    let (identity, client) = setup(&server, &dir);
+    let poller = Poller::new(&identity, &client).unwrap();
+    let path = dir.path().join("manifest.json");
+    std::fs::write(&path, body().to_string()).unwrap();
+    let result =
+        handoff::publish_manifest(&poller, "task", &path, None, Some("manifest-op")).unwrap();
+    assert_eq!(result["current"], false);
+    server.finish();
+}
+
+#[test]
+fn commands_refuse_threads_outside_configured_channel() {
+    for command in ["read", "reply", "show", "manifest", "accept"] {
+        let server = Server::start(3, |index, _, url| {
+            if let Some(reply) = identity_response(index, url) {
+                return reply;
+            }
+            let mut message = common::message("other-thread");
+            message["channel"] = json!("other-channel");
+            response(message, vec![])
+        });
+        let dir = TempDir::new().unwrap();
+        let (identity, client) = setup(&server, &dir);
+        let poller = Poller::new(&identity, &client).unwrap();
+        let result: anyhow::Result<Value> = match command {
+            "read" => herdr_board::inbox::read(&poller, "other-thread"),
+            "reply" => herdr_board::inbox::reply(&poller, "other-thread", "op", "text", &[]),
+            "show" => handoff::show(&poller, "other-thread"),
+            "manifest" => {
+                let path = dir.path().join("manifest.json");
+                std::fs::write(&path, body().to_string()).unwrap();
+                handoff::publish_manifest(&poller, "other-thread", &path, None, None)
+            }
+            _ => handoff::accept(&poller, "other-thread", "manifest", "digest", None),
+        };
+        let error = result.unwrap_err().to_string();
+        assert!(
+            error.contains("forbidden: target thread is outside the configured channel"),
+            "{command}: {error}"
+        );
         server.finish();
     }
 }
@@ -454,8 +758,8 @@ fn normal_run_root_uses_entry_executor_and_verifies_child_adoption() {
         fixed["digest"] = json!(digest);
         let expected = fixed.clone();
         let count = match mode {
-            "approved" => 11,
-            "same_principal" => 10,
+            "approved" => 13,
+            "same_principal" => 12,
             _ => 7,
         };
         let server = Server::start(count, move |index, request, url| {
@@ -463,9 +767,33 @@ fn normal_run_root_uses_entry_executor_and_verifies_child_adoption() {
                 return reply;
             }
             if request.path.contains("/events?") {
+                let after = request
+                    .path
+                    .split("after=")
+                    .nth(1)
+                    .and_then(|value| value.split('&').next())
+                    .unwrap_or_default();
+                let re = request
+                    .path
+                    .split("re=")
+                    .nth(1)
+                    .and_then(|value| value.split('&').next())
+                    .unwrap_or_default();
+                if after == "0" {
+                    return Reply::json(400, json!({"error":{"code":"invalid_cursor"}}));
+                }
+                if after != re {
+                    return Reply::json(200, json!({"events":[],"cursor":after}));
+                }
+                let actor = if re == "entry" || mode == "same_principal" {
+                    "executor"
+                } else {
+                    "reviewer"
+                };
+                let cursor = format!("next-{re}");
                 return Reply::json(
                     200,
-                    json!({"events":[{"cursor":"0","type":"task.completed","payload":{},"actor":{"id":if mode=="same_principal" || request.path.contains("re=entry") {"executor"}else{"reviewer"},"kind":"principal","handle":"reviewer","name":"Reviewer","verified":true}}],"cursor":"0"}),
+                    json!({"events":[{"cursor":cursor,"type":"task.completed","payload":{},"actor":{"id":actor,"kind":"principal","handle":"reviewer","name":"Reviewer","verified":true}}],"cursor":cursor}),
                 );
             }
             if request.method == "POST" {
@@ -478,7 +806,7 @@ fn normal_run_root_uses_entry_executor_and_verifies_child_adoption() {
             if request.path.ends_with("/entry") {
                 let mut entry = task("entry", "completed");
                 entry["task"]["result"] = json!(
-                    json!({"by":"executor+worker","manifest":"adoption","digest":"fixed-plan"})
+                    json!({"by":"owner+test-agent","manifest":"adoption","digest":"fixed-plan"})
                         .to_string()
                 );
                 let mut adoption = common::message("adoption");
@@ -518,7 +846,12 @@ fn normal_run_root_uses_entry_executor_and_verifies_child_adoption() {
         let (identity, client) = setup(&server, &dir);
         let poller = Poller::new(&identity, &client).unwrap();
         let result = handoff::accept(&poller, "root", "manifest", &digest, None);
-        assert_eq!(result.is_ok(), mode == "approved");
+        assert_eq!(
+            result.is_ok(),
+            mode == "approved",
+            "{mode}: {:?}",
+            result.err()
+        );
         server.finish();
     }
 }
@@ -686,7 +1019,7 @@ fn unknown_release_reports_released_or_unknown_without_touching_new_epoch() {
     assert_eq!(result["status"], "released_or_unknown");
     assert!(matches!(
         poller.snapshot().unwrap().attempts["a1"].status,
-        herdr_board::state::AttemptStatus::Frozen
+        herdr_board::state::AttemptStatus::Released
     ));
     server.finish();
 }
@@ -1460,6 +1793,92 @@ fn local_ack_works_offline_from_cached_state_without_receipt() {
     assert!(output.stderr.is_empty());
     let value: Value = serde_json::from_slice(&output.stdout).unwrap();
     assert_eq!(value["ok"], false);
+}
+
+#[test]
+fn down_works_from_cache_when_board_is_unreachable() {
+    let dir = TempDir::new().unwrap();
+    let (core, _) = fake_core(&dir, false);
+    let manifest = dir.path().join("team.yml");
+    let connections = dir.path().join("connections.yml");
+    let state_dir = dir.path().join("state");
+    let url = "http://127.0.0.1:1/api/board";
+    std::fs::write(&manifest, common::manifest()).unwrap();
+    std::fs::write(
+        &connections,
+        format!(
+            "version: 1\nconnections:\n  shared:\n    url: {url}\n    token_env: MISSING_TOKEN\n"
+        ),
+    )
+    .unwrap();
+    let mut scope = common::scope();
+    scope.board_url = url.into();
+    let store = herdr_board::state::StateStore::open(scope.state_path(&state_dir)).unwrap();
+    store
+        .with_lock(&scope, "owner+test-agent", |state| {
+            state.managed_terminals.insert(
+                "scout".into(),
+                herdr_board::state::ManagedTerminal {
+                    agent: "scout".into(),
+                    machine: "local".into(),
+                    instance: "old-terminal:42".into(),
+                    address: "old-terminal".into(),
+                    name: "old".into(),
+                    started_at: String::new(),
+                    team_epoch: state.team_epoch.clone(),
+                    status: "running".into(),
+                },
+            );
+            state.operations.insert(
+                "terminal-labels/old-terminal:42".into(),
+                json!({"herdr.module":"board"}),
+            );
+            state.attempts.insert(
+                "a1".into(),
+                herdr_board::state::AttemptRecord {
+                    attempt: "a1".into(),
+                    task: "task".into(),
+                    channel: "team".into(),
+                    board_epoch: 7,
+                    token: herdr_board::board::Secret::new(common::token()).unwrap(),
+                    actor: "owner+test-agent".into(),
+                    principal: "owner".into(),
+                    created_at: String::new(),
+                    lease_until: "2099-01-01T00:00:00Z".into(),
+                    progress_deadline: "2099-01-01T00:00:00Z".into(),
+                    hard_deadline: "2099-01-01T00:00:00Z".into(),
+                    status: herdr_board::state::AttemptStatus::Active,
+                    frozen_reason: None,
+                    last_progress_at: None,
+                    result_digest: None,
+                    manifest_id: None,
+                },
+            );
+            Ok(((), true))
+        })
+        .unwrap();
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_herdr-board"))
+        .args(["down", "--json", "--file"])
+        .arg(&manifest)
+        .arg("--connections")
+        .arg(&connections)
+        .arg("--state-dir")
+        .arg(&state_dir)
+        .env("HERDR_BOARD_HC", &core.path)
+        .env_remove("HERDR_BOARD_TOKEN")
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    let value: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(value["source"], "cache");
+    assert_eq!(value["terminals"][0]["status"], "finished");
+    let state = store.load(&scope, "owner+test-agent").unwrap().unwrap();
+    assert!(state.stopped_epoch.is_some());
+    assert!(state.managed_terminals.is_empty());
+    assert!(matches!(
+        state.attempts["a1"].status,
+        herdr_board::state::AttemptStatus::Unknown
+    ));
 }
 
 #[test]

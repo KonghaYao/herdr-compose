@@ -316,6 +316,18 @@ pub fn reroute(state: &mut State, identity: &Identity) -> Result<()> {
     crate::tasks::reevaluate(state, identity)
 }
 
+pub fn rotate_candidates(ids: &[String], offset: usize, limit: usize) -> (Vec<String>, usize) {
+    if ids.is_empty() {
+        return (Vec::new(), 0);
+    }
+    let start = offset % ids.len();
+    let count = limit.min(ids.len());
+    let selected = (0..count)
+        .map(|index| ids[(start + index) % ids.len()].clone())
+        .collect();
+    (selected, (start + count) % ids.len())
+}
+
 pub struct Poller<'a> {
     pub identity: &'a Identity,
     pub client: &'a BoardClient,
@@ -415,13 +427,10 @@ impl<'a> Poller<'a> {
                     Err(error)
                         if matches!(
                             error.code.as_str(),
-                            "invalid_cursor" | "unsupported" | "not_implemented"
+                            "invalid_cursor" | "unsupported" | "not_implemented" | "not_supported"
                         ) =>
                     {
                         self.baseline_threads(deadline)?;
-                        if !self.snapshot()?.gaps.is_empty() {
-                            return Ok(false);
-                        }
                         continue;
                     }
                     Err(error) => return Err(error.into()),
@@ -542,15 +551,13 @@ impl<'a> Poller<'a> {
                     state
                         .operations
                         .insert("baseline-threads".into(), json!({"before":next}));
-                    if next.is_none()
-                        && threads.len() < usize::from(self.identity.manifest.poll.page_limit)
-                    {
+                    if next.is_none() {
                         if let Some(b) = state.progress.as_mut().and_then(|p| p.baseline.as_mut()) {
                             b.counts.insert("messages_done".into(), 1);
                             b.message_after =
                                 snapshot.progress.as_ref().and_then(|p| p.cursor.clone());
                         }
-                    } else if next.is_none() || next == before {
+                    } else if next == before {
                         state.gaps.push(format!(
                             "{} thread fallback cannot prove full history",
                             now()
@@ -754,8 +761,20 @@ impl<'a> Poller<'a> {
             .map(|task| task.id.clone())
             .collect();
         let mut complete = candidates.len() <= 3;
+        let offset = state
+            .operations
+            .get("authorization-scan-offset")
+            .and_then(Value::as_u64)
+            .unwrap_or_default() as usize;
+        let (selected, next_offset) = rotate_candidates(&candidates, offset, 3);
+        self.update(|state| {
+            state
+                .operations
+                .insert("authorization-scan-offset".into(), json!(next_offset));
+            Ok(())
+        })?;
         let mut invalid = Vec::new();
-        for id in candidates.into_iter().take(3) {
+        for id in selected {
             if Instant::now() >= deadline {
                 return Ok(false);
             }
@@ -845,7 +864,7 @@ impl<'a> Poller<'a> {
             "partial"
         };
         Ok(
-            json!({"status":status,"sources":sources,"history":if !state.gaps.is_empty() {"partial"} else {history},"observed_at":now(),"gaps":state.gaps}),
+            json!({"status":status,"sources":sources,"history":history,"observed_at":now(),"gaps":state.gaps}),
         )
     }
     pub fn next(

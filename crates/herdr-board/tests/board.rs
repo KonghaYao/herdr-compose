@@ -18,7 +18,7 @@ fn discovery_is_unauthenticated_and_profile_headers_are_exact() {
         );
         assert_eq!(
             request.headers.get("user-agent").map(String::as_str),
-            Some("herdr-board/0.2.0")
+            Some(concat!("herdr-board/", env!("CARGO_PKG_VERSION")))
         );
         if index == 0 {
             assert_eq!(request.path, "/api/board/");

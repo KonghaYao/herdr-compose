@@ -510,8 +510,10 @@ mod tests {
         let path = dir.path().join("hc");
         let mut file = fs::File::create(&path).unwrap();
         file.write_all(script.as_bytes()).unwrap();
+        file.sync_all().unwrap();
         file.set_permissions(fs::Permissions::from_mode(0o700))
             .unwrap();
+        drop(file);
         path.to_string_lossy().into_owned()
     }
 

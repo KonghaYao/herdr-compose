@@ -192,7 +192,9 @@ fn stale_attempt_never_mutates_newer_epoch() {
     let (identity, client) = setup(&server, &dir);
     let poller = Poller::new(&identity, &client).unwrap();
     seed(&poller, AttemptStatus::Active);
-    assert!(tasks::settle(&poller, "task", "a1", "release", None).is_err());
+    let result = tasks::settle(&poller, "task", "a1", "release", None).unwrap();
+    assert_eq!(result["status"], "released_or_unknown");
+    assert_eq!(result["observed_state"], "claimed");
     assert!(matches!(
         poller.snapshot().unwrap().attempts["a1"].status,
         AttemptStatus::Frozen
@@ -475,6 +477,342 @@ fn managed_branch_without_replaces_is_superseded_from_goal_root_manifest() {
 }
 
 #[test]
+fn settled_attempts_refuse_work_without_changing_status() {
+    let server = Server::start(2, |index, _, url| identity_reply(index, url).unwrap());
+    let dir = TempDir::new().unwrap();
+    let (identity, client) = setup(&server, &dir);
+    let poller = Poller::new(&identity, &client).unwrap();
+    seed(&poller, AttemptStatus::Completed);
+    let plan = dir.path().join("plan.json");
+    std::fs::write(&plan, "[]").unwrap();
+    let errors = [
+        tasks::progress(&poller, "task", "a1", "text", None).unwrap_err(),
+        tasks::settle(&poller, "task", "a1", "fail", Some("reason")).unwrap_err(),
+        tasks::settle(&poller, "task", "a1", "block", Some("reason")).unwrap_err(),
+        handoff::delegate(&poller, "task", "a1", "split", &plan).unwrap_err(),
+    ];
+    for error in errors {
+        assert!(
+            error.to_string().contains("attempt already settled"),
+            "{error}"
+        );
+    }
+    assert!(matches!(
+        poller.snapshot().unwrap().attempts["a1"].status,
+        AttemptStatus::Completed
+    ));
+    poller
+        .update(|state| {
+            let record = state.attempts.get_mut("a1").unwrap();
+            record.status = AttemptStatus::Frozen;
+            record.frozen_reason = Some("original freeze".into());
+            Ok(())
+        })
+        .unwrap();
+    let error = tasks::progress(&poller, "task", "a1", "text", None)
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains("frozen"), "{error}");
+    let state = poller.snapshot().unwrap();
+    assert!(matches!(state.attempts["a1"].status, AttemptStatus::Frozen));
+    assert_eq!(
+        state.attempts["a1"].frozen_reason.as_deref(),
+        Some("original freeze")
+    );
+    server.finish();
+}
+
+#[test]
+fn adopt_consolidates_multiple_delegate_plans_into_one_manifest() {
+    let captured = std::sync::Arc::new(std::sync::Mutex::new(Value::Null));
+    let saved = captured.clone();
+    let server = Server::start(5, move |index, request, url| {
+        if let Some(reply) = identity_reply(index, url) {
+            return reply;
+        }
+        if index == 2 || index == 3 {
+            let (id, plan, digest) = if index == 2 {
+                ("child1", "op1", "d1")
+            } else {
+                ("child2", "op2", "d2")
+            };
+            let mut message = task(id, "waiting", 1);
+            message["labels"] = json!({"herdr.plan":plan,"herdr.digest":digest});
+            message["task"]["needs"] = json!(["task"]);
+            return thread(message);
+        }
+        let body: Value = serde_json::from_str(request.body["text"].as_str().unwrap()).unwrap();
+        let digest = handoff::manifest_digest(&body).unwrap();
+        assert_eq!(body["digest"], digest);
+        *saved.lock().unwrap() = body.clone();
+        let mut message = common::message("handoff");
+        message["re"] = json!("task");
+        message["text"] = request.body["text"].clone();
+        message["labels"] = request.body["labels"].clone();
+        Reply::json(200, json!({"message":message}))
+    });
+    let dir = TempDir::new().unwrap();
+    let (identity, client) = setup(&server, &dir);
+    let poller = Poller::new(&identity, &client).unwrap();
+    seed(&poller, AttemptStatus::Active);
+    poller
+        .update(|state| {
+            for (op, digest, key, child) in
+                [("op1", "d1", "a", "child1"), ("op2", "d2", "b", "child2")]
+            {
+                state.handoffs.insert(
+                    op.into(),
+                    HandoffRecord {
+                        op: op.into(),
+                        parent: "task".into(),
+                        parent_epoch: 7,
+                        plan_digest: digest.into(),
+                        chunk_ids: vec![format!("{op}/chunk")],
+                        entries: BTreeMap::from([(key.into(), child.into())]),
+                        status: "created".into(),
+                        created_at: "2026-01-01T00:00:00Z".into(),
+                    },
+                );
+            }
+            Ok(())
+        })
+        .unwrap();
+    let record = poller.snapshot().unwrap().attempts["a1"].clone();
+    let mut result = json!({});
+    handoff::adopt(&poller, &record, &mut result).unwrap();
+    assert_eq!(result["plans"], json!(["op1", "op2"]));
+    assert_eq!(result["manifest"], "handoff");
+    let body = captured.lock().unwrap().clone();
+    assert_eq!(body["kind"], "handoff");
+    assert_eq!(body["parent"], "task");
+    assert_eq!(body["plans"]["op1"]["branches"]["a"], "child1");
+    assert_eq!(body["plans"]["op2"]["branches"]["b"], "child2");
+    assert_eq!(body["branches"]["a"], "child1");
+    assert_eq!(body["branches"]["b"], "child2");
+    server.finish();
+}
+
+#[test]
+fn consolidated_adoption_authorizes_only_the_matching_plan_digest_and_branch() {
+    let parent_result =
+        json!({"manifest":"manifest","digest":"overall","by":"owner+test-agent"}).to_string();
+    let manifest_body = json!({
+        "version":1,
+        "kind":"handoff",
+        "parent":"parent",
+        "parent_epoch":7,
+        "plans":{
+            "op1":{"digest":"d1","branches":{"a":"child1"}},
+            "op2":{"digest":"d2","branches":{"b":"child2"}}
+        },
+        "branches":{"a":"child1","b":"child2"},
+        "by":"owner+test-agent",
+        "digest":"overall"
+    });
+    let server = Server::start(8, move |index, request, url| {
+        if let Some(reply) = identity_reply(index, url) {
+            return reply;
+        }
+        if request.path.ends_with("/parent") {
+            let mut parent = task("parent", "completed", 7);
+            parent["task"]["result"] = json!(parent_result);
+            let mut manifest = common::message("manifest");
+            manifest["re"] = json!("parent");
+            manifest["text"] = json!(manifest_body.to_string());
+            return Reply::json(
+                200,
+                json!({"message":parent,"replies":[manifest],"cursor":null}),
+            );
+        }
+        let id = request.path.split('/').next_back().unwrap();
+        thread(task(id, "ready", 1))
+    });
+    let dir = TempDir::new().unwrap();
+    let (identity, client) = setup(&server, &dir);
+    let poller = Poller::new(&identity, &client).unwrap();
+    for (id, plan, digest) in [("child1", "op1", "d1"), ("child2", "op2", "d2")] {
+        let mut child = task(id, "ready", 1);
+        child["labels"] = json!({
+            "herdr.parent":"parent",
+            "herdr.plan":plan,
+            "herdr.digest":digest
+        });
+        tasks::authorize(&poller, &serde_json::from_value(child).unwrap()).unwrap();
+        assert_eq!(
+            poller.snapshot().unwrap().tasks[id]
+                .adopted
+                .as_ref()
+                .unwrap()
+                .digest,
+            digest
+        );
+    }
+    let mut crossing = task("crossing", "ready", 1);
+    crossing["labels"] = json!({
+        "herdr.parent":"parent",
+        "herdr.plan":"op2",
+        "herdr.digest":"d1"
+    });
+    let error = tasks::authorize(&poller, &serde_json::from_value(crossing).unwrap())
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains("pending_adoption"), "{error}");
+    server.finish();
+}
+
+#[test]
+fn finish_recovers_active_attempt_when_board_already_completed_same_result() {
+    let content = json!({"evidence":"artifact","attempt":"a1","by":"owner+test-agent"}).to_string();
+    let board_content = content.clone();
+    let server = Server::start(3, move |index, _, url| {
+        if let Some(reply) = identity_reply(index, url) {
+            return reply;
+        }
+        let mut message = task("task", "completed", 7);
+        message["task"]["result"] = json!(board_content);
+        thread(message)
+    });
+    let dir = TempDir::new().unwrap();
+    let (identity, client) = setup(&server, &dir);
+    let poller = Poller::new(&identity, &client).unwrap();
+    seed(&poller, AttemptStatus::Active);
+    poller
+        .update(|state| {
+            state.operations.insert(
+                "a1/complete".into(),
+                json!({"operation":"complete","epoch":7,"content":content}),
+            );
+            Ok(())
+        })
+        .unwrap();
+    let path = dir.path().join("result.json");
+    std::fs::write(&path, json!({"evidence":"artifact"}).to_string()).unwrap();
+    let result = tasks::finish(&poller, "task", "a1", &path).unwrap();
+    assert_eq!(result["status"], "completed");
+    assert!(matches!(
+        poller.snapshot().unwrap().attempts["a1"].status,
+        AttemptStatus::Completed
+    ));
+    server.finish();
+}
+
+#[test]
+fn release_uncertain_retries_when_still_held_and_reports_when_not_held() {
+    let server = Server::start(6, |index, request, url| {
+        if let Some(reply) = identity_reply(index, url) {
+            return reply;
+        }
+        if index == 5 {
+            assert_eq!(request.path, "/api/board/tasks/task/release");
+            return Reply::json(200, json!({"task":task("task","ready",7)}));
+        }
+        if index == 3 {
+            assert_eq!(request.path, "/api/board/tasks/task/release");
+            return Reply::json(503, json!({"error":{"code":"unavailable"}}));
+        }
+        thread(task("task", "claimed", 7))
+    });
+    let dir = TempDir::new().unwrap();
+    let (identity, client) = setup(&server, &dir);
+    let poller = Poller::new(&identity, &client).unwrap();
+    seed(&poller, AttemptStatus::Active);
+    let result = tasks::settle(&poller, "task", "a1", "release", None).unwrap();
+    assert_eq!(result["status"], "ready");
+    assert!(matches!(
+        poller.snapshot().unwrap().attempts["a1"].status,
+        AttemptStatus::Released
+    ));
+    server.finish();
+}
+
+#[test]
+fn release_when_not_held_returns_released_or_unknown_before_writing() {
+    let server = Server::start(3, |index, request, url| {
+        if let Some(reply) = identity_reply(index, url) {
+            return reply;
+        }
+        assert_eq!(request.method, "GET");
+        thread(task("task", "ready", 7))
+    });
+    let dir = TempDir::new().unwrap();
+    let (identity, client) = setup(&server, &dir);
+    let poller = Poller::new(&identity, &client).unwrap();
+    seed(&poller, AttemptStatus::Active);
+    let result = tasks::settle(&poller, "task", "a1", "release", None).unwrap();
+    assert_eq!(result["status"], "released_or_unknown");
+    assert_eq!(result["observed_state"], "ready");
+    assert!(matches!(
+        poller.snapshot().unwrap().attempts["a1"].status,
+        AttemptStatus::Released
+    ));
+    server.finish();
+}
+
+#[test]
+fn fail_and_block_response_mismatch_is_refused() {
+    for operation in ["fail", "block"] {
+        let server = Server::start(4, move |index, _request, url| {
+            if let Some(reply) = identity_reply(index, url) {
+                return reply;
+            }
+            if index == 2 {
+                return thread(task("task", "claimed", 7));
+            }
+            let mut message = task(
+                "task",
+                if operation == "fail" {
+                    "failed"
+                } else {
+                    "blocked"
+                },
+                7,
+            );
+            message["task"]["reason"] = json!("different reason");
+            Reply::json(200, json!({"task":message}))
+        });
+        let dir = TempDir::new().unwrap();
+        let (identity, client) = setup(&server, &dir);
+        let poller = Poller::new(&identity, &client).unwrap();
+        seed(&poller, AttemptStatus::Active);
+        let error = tasks::settle(&poller, "task", "a1", operation, Some("reason"))
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("operation_conflict"), "{operation}: {error}");
+        server.finish();
+    }
+}
+
+#[test]
+fn forged_registration_with_ineffective_acceptor_is_refused() {
+    let server = Server::start(3, |index, _, url| {
+        if let Some(reply) = identity_reply(index, url) {
+            return reply;
+        }
+        let root = common::message("root");
+        let mut reg = common::message("reg");
+        reg["labels"] = json!({"herdr.registration":"1"});
+        reg["text"] = json!(
+            json!({"root":"root","entry":"entry","op":"run","by":"owner+test-agent","acceptor":"stranger+worker"})
+                .to_string()
+        );
+        Reply::json(200, json!({"message":root,"replies":[reg],"cursor":null}))
+    });
+    let dir = TempDir::new().unwrap();
+    let (identity, client) = setup(&server, &dir);
+    let poller = Poller::new(&identity, &client).unwrap();
+    let mut entry = task("entry", "ready", 1);
+    entry["labels"] = json!({"herdr.entry":"1","herdr.run":"run","herdr.reg":"root"});
+    let error = tasks::authorize(&poller, &serde_json::from_value(entry).unwrap())
+        .unwrap_err()
+        .to_string();
+    assert!(
+        error.contains("registration is missing or unauthorized"),
+        "{error}"
+    );
+    server.finish();
+}
+
+#[test]
 fn batch_too_large_splits_deterministically_and_keeps_parent_dependencies() {
     let server = Server::start(6, |index, request, url| {
         if let Some(reply) = identity_reply(index, url) {
@@ -621,7 +959,7 @@ fn completed_parent_manifest_authorizes_child_and_registration_authorizes_entry(
             let mut reg = common::message("reg");
             reg["labels"] = json!({"herdr.registration":"1"});
             reg["text"] = json!(
-                json!({"root":"root","entry":"entry","op":"run","by":"owner+test-agent"})
+                json!({"root":"root","entry":"entry","op":"run","by":"owner+test-agent","acceptor":"owner+test-agent"})
                     .to_string()
             );
             Reply::json(200, json!({"message":root,"replies":[reg],"cursor":null}))

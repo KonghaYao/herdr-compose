@@ -241,6 +241,96 @@ fn cursor_compare_and_swap_rejects_late_writers() {
 }
 
 #[test]
+fn reset_preserves_attempts_terminals_and_ownership_records() {
+    let dir = TempDir::new().unwrap();
+    let scope = common::scope();
+    let path = scope.state_path(dir.path());
+    let store = StateStore::open(&path).unwrap();
+    store
+        .with_lock(&scope, "actor", |state| {
+            state.progress = Some(Progress {
+                cursor: Some("cursor".into()),
+                baseline: None,
+                task_scan: TaskScan::default(),
+                initialised: true,
+                last_observed_at: None,
+            });
+            state.watermarks.insert("w".into(), 9);
+            state.items.insert(
+                "n1".into(),
+                ItemRecord {
+                    id: "n1".into(),
+                    seq: 1,
+                    kind: ItemKind::Message,
+                    target: "message".into(),
+                    revision: Some(1),
+                    summary: String::new(),
+                    observed_at: String::new(),
+                    returned_at: None,
+                },
+            );
+            state.attempts.insert(
+                "a1".into(),
+                AttemptRecord {
+                    attempt: "a1".into(),
+                    task: "task".into(),
+                    channel: "team".into(),
+                    board_epoch: 3,
+                    token: Secret::new(common::token()).unwrap(),
+                    actor: "actor".into(),
+                    principal: "owner".into(),
+                    created_at: String::new(),
+                    lease_until: "2099-01-01T00:00:00Z".into(),
+                    progress_deadline: "2099-01-01T00:00:00Z".into(),
+                    hard_deadline: "2099-01-01T00:00:00Z".into(),
+                    status: AttemptStatus::Active,
+                    frozen_reason: None,
+                    last_progress_at: None,
+                    result_digest: None,
+                    manifest_id: None,
+                },
+            );
+            state.managed_terminals.insert(
+                "scout".into(),
+                ManagedTerminal {
+                    agent: "scout".into(),
+                    machine: "local".into(),
+                    instance: "t1:1".into(),
+                    address: "t1".into(),
+                    name: "name".into(),
+                    started_at: String::new(),
+                    team_epoch: state.team_epoch.clone(),
+                    status: "running".into(),
+                },
+            );
+            state
+                .operations
+                .insert("op".into(), serde_json::json!("value"));
+            state.acks.insert(
+                "message:r1".into(),
+                AckRecord {
+                    revision: 1,
+                    at: String::new(),
+                    by: "actor".into(),
+                    receipt: None,
+                },
+            );
+            Ok(((), true))
+        })
+        .unwrap();
+    store.reset_scope(&scope, "actor").unwrap();
+    let state = store.load(&scope, "actor").unwrap().unwrap();
+    assert!(state.progress.is_none());
+    assert!(state.watermarks.is_empty());
+    assert!(state.items.is_empty());
+    assert!(state.attempts.contains_key("a1"));
+    assert!(state.managed_terminals.contains_key("scout"));
+    assert!(state.operations.contains_key("op"));
+    assert!(state.acks.contains_key("message:r1"));
+    assert!(state.gaps.iter().any(|gap| gap.contains("reset")));
+}
+
+#[test]
 fn full_state_shape_and_revision_ack_survive_reload() {
     let mut state = State::new(common::scope(), "actor".into()).unwrap();
     state.acks.insert(

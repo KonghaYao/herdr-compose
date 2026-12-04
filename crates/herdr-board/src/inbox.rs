@@ -75,6 +75,13 @@ pub fn inbox(poller: &Poller<'_>, limit: Option<u16>) -> Result<Value> {
             state
                 .watermarks
                 .insert(format!("{filter}:w{position}"), position);
+            for value in &items {
+                if let Some(id) = value["id"].as_str() {
+                    if let Some(item) = state.items.get_mut(id) {
+                        item.returned_at = Some(now());
+                    }
+                }
+            }
             Ok(())
         })?;
         Ok(
@@ -88,6 +95,7 @@ pub fn inbox(poller: &Poller<'_>, limit: Option<u16>) -> Result<Value> {
 pub fn read(poller: &Poller<'_>, reference: &str) -> Result<Value> {
     let (id, _) = resolve_ref(&poller.snapshot()?, reference)?;
     let thread = poller.client.thread_all(&id)?;
+    poller.identity.ensure_channel(&thread.message.channel)?;
     poller.store_thread(&thread)?;
     poller.update(|state| {
         for message in std::iter::once(&thread.message).chain(&thread.replies) {
@@ -270,6 +278,7 @@ pub fn reply(
     poller.identity.require_write(&["post"])?;
     let (id, _) = resolve_ref(&poller.snapshot()?, reference)?;
     let thread = poller.client.thread_all(&id)?;
+    poller.identity.ensure_channel(&thread.message.channel)?;
     poller.store_thread(&thread)?;
     let root = thread.message.root_id();
     let mut parsed = BTreeMap::new();

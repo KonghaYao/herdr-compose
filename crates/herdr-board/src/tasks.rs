@@ -152,6 +152,7 @@ pub fn authorize(poller: &Poller<'_>, message: &Message) -> Result<()> {
     let root = message
         .labels
         .get("herdr.reg")
+        .or_else(|| message.labels.get("herdr.parent"))
         .map(String::as_str)
         .unwrap_or(message.root_id());
     let needs_registration = message.labels.contains_key("herdr.entry");
@@ -180,6 +181,15 @@ pub fn authorize(poller: &Poller<'_>, message: &Message) -> Result<()> {
                             .get("herdr.run")
                             .is_some_and(|run| body["op"] == *run)
                         && body["by"] == entry.by.actor
+                        && body["acceptor"].as_str().is_some_and(|acceptor| {
+                            poller
+                                .identity
+                                .effective_acceptors()
+                                .iter()
+                                .any(|principal| {
+                                    principal == acceptor.split('+').next().unwrap_or_default()
+                                })
+                        })
                 })
         });
         if needs_registration && !valid {
@@ -217,35 +227,43 @@ pub fn authorize(poller: &Poller<'_>, message: &Message) -> Result<()> {
             .ok_or_else(|| anyhow!("pending_adoption: manifest not found in parent thread"))?;
         let body: Value = serde_json::from_str(&manifest.text)
             .map_err(|_| anyhow!("pending_adoption: invalid parent manifest"))?;
-        let plan = message
-            .labels
-            .get("herdr.plan")
-            .ok_or_else(|| anyhow!("pending_adoption: child has no plan"))?;
+        let (plan_digest, branches) = crate::handoff::adoption_plan(&body, plan)?;
+        let overall_digest = body["digest"]
+            .as_str()
+            .ok_or_else(|| anyhow!("pending_adoption: manifest digest is missing"))?;
         let epoch_matches = body["parent_epoch"].as_u64() == Some(task.epoch)
             && message
                 .labels
                 .get("herdr.parent_epoch")
                 .is_none_or(|epoch| epoch.parse::<u64>().ok() == Some(task.epoch));
-        let names_child = body["branches"]
-            .as_object()
-            .is_some_and(|entries| entries.values().any(|v| v == &json!(message.id)));
+        let names_child = branches.values().any(|id| id == &message.id);
+        let parent_matches = if body.get("plans").is_some() {
+            body["parent"] == *parent_id
+        } else {
+            body["parent"].is_null() || body["parent"] == *parent_id
+        };
+        let selected_matches = if body.get("plans").is_some() {
+            selected["digest"] == json!(overall_digest)
+        } else {
+            selected["digest"] == json!(plan_digest)
+        };
         let author = manifest.by.principal == task.owner && result["by"] == manifest.by.actor;
-        if body["parent"] != *parent_id
-            || body["plan"] != *plan
+        if !parent_matches
             || !epoch_matches
             || !names_child
             || !author
-            || selected["digest"] != body["digest"]
+            || !selected_matches
+            || body["parent_epoch"].as_u64() != Some(task.epoch)
             || message
                 .labels
                 .get("herdr.digest")
-                .is_some_and(|d| body["digest"] != *d)
+                .is_some_and(|d| *d != plan_digest)
         {
             bail!("pending_adoption: parent epoch, author, digest or child set does not match");
         }
         adoption = Some(Adoption {
             plan: plan.clone(),
-            digest: body["digest"].as_str().unwrap_or_default().into(),
+            digest: plan_digest,
             manifest: manifest_id.into(),
         });
     }
@@ -444,26 +462,31 @@ pub fn attempt(
     {
         bail!("identity_mismatch: attempt does not match task, actor and channel");
     }
-    if !cleanup
-        && (!matches!(record.status, AttemptStatus::Active)
-            || expired(&record.lease_until)
-            || expired(&record.progress_deadline)
-            || expired(&record.hard_deadline))
-    {
-        freeze(
-            poller,
-            reference,
-            "lease, progress or hard deadline reached",
-        )?;
-        bail!("claim_lost: attempt is permanently frozen; only release or status is allowed");
-    }
-    if cleanup
-        && !matches!(
-            record.status,
-            AttemptStatus::Active | AttemptStatus::Frozen | AttemptStatus::Unknown
-        )
-    {
-        bail!("task_refused: attempt already settled");
+    match record.status {
+        AttemptStatus::Active => {
+            if !cleanup
+                && (expired(&record.lease_until)
+                    || expired(&record.progress_deadline)
+                    || expired(&record.hard_deadline))
+            {
+                freeze(
+                    poller,
+                    reference,
+                    "lease, progress or hard deadline reached",
+                )?;
+                bail!(
+                    "claim_lost: attempt is permanently frozen; only release or status is allowed"
+                );
+            }
+        }
+        AttemptStatus::Frozen | AttemptStatus::Unknown => {
+            if !cleanup {
+                bail!("claim_lost: attempt is frozen; only release or status is allowed");
+            }
+        }
+        AttemptStatus::Completed | AttemptStatus::Released | AttemptStatus::Failed => {
+            bail!("task_refused: attempt already settled");
+        }
     }
     Ok(record)
 }
@@ -477,6 +500,37 @@ fn freeze(poller: &Poller<'_>, reference: &str, reason: &str) -> Result<()> {
         Ok(())
     })
 }
+fn mark_release_unknown(
+    poller: &Poller<'_>,
+    reference: &str,
+    observed: &Message,
+) -> Result<String> {
+    let observed_state = observed
+        .task
+        .as_ref()
+        .map(|task| task.state.clone())
+        .unwrap_or_else(|| "unknown".into());
+    let status = if matches!(observed_state.as_str(), "ready" | "waiting") {
+        AttemptStatus::Released
+    } else {
+        AttemptStatus::Frozen
+    };
+    let frozen = matches!(status, AttemptStatus::Frozen);
+    poller.update(|state| {
+        crate::poll::merge(state, poller.identity, observed)?;
+        if let Some(record) = state.attempts.get_mut(reference) {
+            record.status = status;
+            if frozen {
+                record.frozen_reason =
+                    Some("released_or_unknown: original outcome cannot be attributed".into());
+            }
+        }
+        audit(state, "release", "", reference, "released_or_unknown");
+        Ok(())
+    })?;
+    Ok(observed_state)
+}
+
 fn held_by(message: &Message, record: &AttemptRecord) -> bool {
     message.id == record.task
         && message.channel == record.channel
@@ -619,6 +673,51 @@ pub fn finish(poller: &Poller<'_>, id: &str, reference: &str, path: &Path) -> Re
             json!({"ok":true,"task":id,"attempt":reference,"epoch":record.board_epoch,"status":"completed"}),
         );
     }
+    if let Some(record) = snapshot
+        .attempts
+        .get(reference)
+        .filter(|attempt| matches!(attempt.status, AttemptStatus::Active))
+    {
+        if let Some(content) = snapshot
+            .operations
+            .get(&format!("{reference}/complete"))
+            .and_then(|value| value.get("content"))
+            .and_then(Value::as_str)
+        {
+            let message = poller.client.message(id)?.message;
+            if message.id == record.task
+                && message.task.as_ref().is_some_and(|task| {
+                    task.epoch == record.board_epoch && task.state == "completed"
+                })
+            {
+                let same_result = message
+                    .task
+                    .as_ref()
+                    .and_then(|task| task.result.as_deref())
+                    == Some(content);
+                if same_result {
+                    let epoch = record.board_epoch;
+                    poller.update(|state| {
+                        crate::poll::merge(state, poller.identity, &message)?;
+                        if let Some(attempt) = state.attempts.get_mut(reference) {
+                            attempt.status = AttemptStatus::Completed;
+                        }
+                        audit(state, "finish", id, reference, "recovered completed result");
+                        Ok(())
+                    })?;
+                    return Ok(
+                        json!({"ok":true,"task":id,"attempt":reference,"epoch":epoch,"status":"completed"}),
+                    );
+                }
+                freeze(
+                    poller,
+                    reference,
+                    "Board completed with a different persisted result",
+                )?;
+                bail!("operation_conflict: Board completed with a different result");
+            }
+        }
+    }
     let record = attempt(poller, id, reference, false)?;
     let mut result: Value = serde_json::from_slice(
         &std::fs::read(path).map_err(|_| anyhow!("cannot read result file"))?,
@@ -646,7 +745,17 @@ pub fn settle(
     content: Option<&str>,
 ) -> Result<Value> {
     let record = attempt(poller, id, reference, operation == "release")?;
-    verify_held(poller, &record)?;
+    if operation == "release" {
+        let observed = poller.client.message(id)?.message;
+        if !held_by(&observed, &record) {
+            let observed_state = mark_release_unknown(poller, reference, &observed)?;
+            return Ok(
+                json!({"ok":true,"task":id,"attempt":reference,"epoch":record.board_epoch,"status":"released_or_unknown","observed_state":observed_state,"pending":false}),
+            );
+        }
+    } else {
+        verify_held(poller, &record)?;
+    }
     let key = format!("{reference}/{operation}");
     let intent = json!({"operation":operation,"epoch":record.board_epoch,"content":content});
     poller.update(|state| {
@@ -690,43 +799,51 @@ pub fn settle(
                     return Err(error.into());
                 }
             };
-            if operation == "release" && !held_by(&observed, &record) {
-                freeze(
-                    poller,
-                    reference,
-                    "released_or_unknown: original outcome cannot be attributed",
-                )?;
-                return Ok(
-                    json!({"ok":true,"task":id,"attempt":reference,"epoch":record.board_epoch,"status":"released_or_unknown"}),
-                );
-            }
-            let same = observed.task.as_ref().is_some_and(|t| {
-                t.epoch == record.board_epoch
-                    && match operation {
-                        "complete" => t.state == "completed" && t.result.as_deref() == content,
-                        "fail" => t.state == "failed" && t.reason.as_deref() == content,
-                        "block" => {
-                            t.state == "blocked"
-                                && t.reason.as_deref() == content
-                                && t.blocked
-                                    .as_ref()
-                                    .and_then(|v| v.get("kind"))
-                                    .is_none_or(Value::is_null)
-                        }
-                        _ => false,
+            if operation == "release" {
+                if !held_by(&observed, &record) {
+                    let observed_state = mark_release_unknown(poller, reference, &observed)?;
+                    return Ok(
+                        json!({"ok":true,"task":id,"attempt":reference,"epoch":record.board_epoch,"status":"released_or_unknown","observed_state":observed_state,"pending":false}),
+                    );
+                }
+                match call() {
+                    Ok(response) => response.task,
+                    Err(_) => {
+                        let observed_state = mark_release_unknown(poller, reference, &observed)?;
+                        return Ok(
+                            json!({"ok":true,"task":id,"attempt":reference,"epoch":record.board_epoch,"status":"released_or_unknown","observed_state":observed_state,"pending":true}),
+                        );
                     }
-            });
-            if same {
-                observed
-            } else if operation == "complete" && held_by(&observed, &record) {
-                call()?.task
+                }
             } else {
-                freeze(
-                    poller,
-                    reference,
-                    "settlement outcome unknown or epoch changed",
-                )?;
-                bail!("claim_lost: settlement unknown; newer attempts were not touched");
+                let same = observed.task.as_ref().is_some_and(|t| {
+                    t.epoch == record.board_epoch
+                        && match operation {
+                            "complete" => t.state == "completed" && t.result.as_deref() == content,
+                            "fail" => t.state == "failed" && t.reason.as_deref() == content,
+                            "block" => {
+                                t.state == "blocked"
+                                    && t.reason.as_deref() == content
+                                    && t.blocked
+                                        .as_ref()
+                                        .and_then(|v| v.get("kind"))
+                                        .is_none_or(Value::is_null)
+                            }
+                            _ => false,
+                        }
+                });
+                if same {
+                    observed
+                } else if operation == "complete" && held_by(&observed, &record) {
+                    call()?.task
+                } else {
+                    freeze(
+                        poller,
+                        reference,
+                        "settlement outcome unknown or epoch changed",
+                    )?;
+                    bail!("claim_lost: settlement unknown; newer attempts were not touched");
+                }
             }
         }
         Err(error) => {
@@ -743,8 +860,16 @@ pub fn settle(
                 && match operation {
                     "complete" => task.state == "completed" && task.result.as_deref() == content,
                     "release" => task.state == "ready" || task.state == "waiting",
-                    "fail" => task.state == "failed",
-                    "block" => task.state == "blocked",
+                    "fail" => task.state == "failed" && task.reason.as_deref() == content,
+                    "block" => {
+                        task.state == "blocked"
+                            && task.reason.as_deref() == content
+                            && task
+                                .blocked
+                                .as_ref()
+                                .and_then(|value| value.get("kind"))
+                                .is_none_or(Value::is_null)
+                    }
                     _ => false,
                 }
         });

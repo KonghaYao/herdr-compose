@@ -476,6 +476,13 @@ pub struct Identity {
     pub state_path: PathBuf,
 }
 impl Identity {
+    pub fn ensure_channel(&self, channel: &str) -> Result<()> {
+        if channel != self.scope.channel {
+            bail!("forbidden: target thread is outside the configured channel");
+        }
+        Ok(())
+    }
+
     pub fn effective_acceptors(&self) -> &[String] {
         if self.scope.acceptors.is_empty() {
             &self.scope.allowed_owners

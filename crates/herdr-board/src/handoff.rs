@@ -290,6 +290,40 @@ fn create_chunk(
     })
 }
 
+pub(crate) fn adoption_plan(
+    body: &Value,
+    plan: &str,
+) -> Result<(String, BTreeMap<String, String>)> {
+    if let Some(plans) = body.get("plans").and_then(Value::as_object) {
+        let entry = plans.get(plan).ok_or_else(|| {
+            anyhow!("pending_adoption: plan is not listed in the consolidated manifest")
+        })?;
+        let digest = entry["digest"]
+            .as_str()
+            .ok_or_else(|| anyhow!("pending_adoption: plan digest is missing"))?;
+        let branches = entry["branches"]
+            .as_object()
+            .ok_or_else(|| anyhow!("pending_adoption: plan branches are missing"))?
+            .iter()
+            .filter_map(|(key, id)| id.as_str().map(|id| (key.clone(), id.to_owned())))
+            .collect();
+        return Ok((digest.to_owned(), branches));
+    }
+    if body.get("plan").and_then(Value::as_str) != Some(plan) {
+        bail!("pending_adoption: single-plan manifest does not match child plan");
+    }
+    let digest = body["digest"]
+        .as_str()
+        .ok_or_else(|| anyhow!("pending_adoption: plan digest is missing"))?;
+    let branches = body["branches"]
+        .as_object()
+        .ok_or_else(|| anyhow!("pending_adoption: plan branches are missing"))?
+        .iter()
+        .filter_map(|(key, id)| id.as_str().map(|id| (key.clone(), id.to_owned())))
+        .collect();
+    Ok((digest.to_owned(), branches))
+}
+
 pub fn adopt(poller: &Poller<'_>, record: &AttemptRecord, result: &mut Value) -> Result<()> {
     let state = poller.snapshot()?;
     let handoffs: Vec<_> = state
@@ -303,7 +337,6 @@ pub fn adopt(poller: &Poller<'_>, record: &AttemptRecord, result: &mut Value) ->
         result["by"] = json!(record.actor);
         return Ok(());
     }
-    let mut manifests = Vec::new();
     for handoff in &handoffs {
         if handoff.status != "created" || handoff.entries.is_empty() {
             bail!("task_refused: delegated branches are not all confirmed");
@@ -320,33 +353,69 @@ pub fn adopt(poller: &Poller<'_>, record: &AttemptRecord, result: &mut Value) ->
                 bail!("pending_adoption: delegated child no longer matches the original plan");
             }
         }
-        let body = json!({"version":1,"plan":handoff.op,"digest":handoff.plan_digest,"parent":record.task,"parent_epoch":record.board_epoch,"branches":handoff.entries,"by":record.actor});
-        let op = format!("{}/{}/handoff", handoff.op, record.attempt);
-        let message = crate::inbox::post_checked(
-            poller,
-            &record.task,
-            &op,
-            &serde_json::to_string(&body)?,
-            BTreeMap::from([("herdr.handoff".into(), "1".into())]),
-        )?;
-        manifests
-            .push(json!({"manifest":message.id,"digest":handoff.plan_digest,"plan":handoff.op}));
     }
-    let first = manifests
-        .first()
-        .ok_or_else(|| anyhow!("missing handoff manifests"))?;
-    result["manifest"] = first["manifest"].clone();
-    result["digest"] = first["digest"].clone();
-    result["plan"] = first["plan"].clone();
-    if manifests.len() > 1 {
-        result["handoffs"] = json!(manifests);
-    }
+    let (body, op, result_digest, plan_names) = if handoffs.len() == 1 {
+        let handoff = &handoffs[0];
+        (
+            json!({"version":1,"plan":handoff.op,"digest":handoff.plan_digest,"parent":record.task,"parent_epoch":record.board_epoch,"branches":handoff.entries,"by":record.actor}),
+            format!("{}/{}/handoff", handoff.op, record.attempt),
+            handoff.plan_digest.clone(),
+            vec![handoff.op.clone()],
+        )
+    } else {
+        let mut plans = BTreeMap::new();
+        let mut branches = BTreeMap::new();
+        for handoff in &handoffs {
+            plans.insert(
+                handoff.op.clone(),
+                json!({"digest":handoff.plan_digest,"branches":handoff.entries}),
+            );
+            for (key, id) in &handoff.entries {
+                if let Some(existing) = branches.insert(key.clone(), id.clone()) {
+                    if existing != *id {
+                        bail!("coordination_conflict: plan keys map to different child IDs");
+                    }
+                }
+            }
+        }
+        let mut body = json!({
+            "version":1,
+            "kind":"handoff",
+            "parent":record.task,
+            "parent_epoch":record.board_epoch,
+            "plans":plans,
+            "branches":branches,
+            "by":record.actor
+        });
+        let overall_digest = manifest_digest(&body)?;
+        body["digest"] = json!(overall_digest);
+        (
+            body,
+            format!("{}/handoff", record.attempt),
+            overall_digest,
+            plans.keys().cloned().collect(),
+        )
+    };
+    let message = crate::inbox::post_checked(
+        poller,
+        &record.task,
+        &op,
+        &serde_json::to_string(&body)?,
+        BTreeMap::from([("herdr.handoff".into(), "1".into())]),
+    )?;
+    result["manifest"] = json!(message.id);
+    result["digest"] = json!(result_digest);
     result["attempt"] = json!(record.attempt);
     result["by"] = json!(record.actor);
+    if plan_names.len() == 1 {
+        result["plan"] = json!(plan_names[0]);
+    } else {
+        result["plans"] = json!(plan_names);
+    }
     poller.update(|state| {
         if let Some(attempt) = state.attempts.get_mut(&record.attempt) {
-            attempt.manifest_id = first["manifest"].as_str().map(str::to_owned);
-            attempt.result_digest = first["digest"].as_str().map(str::to_owned);
+            attempt.manifest_id = Some(message.id.clone());
+            attempt.result_digest = Some(result_digest.clone());
         }
         Ok(())
     })
@@ -404,7 +473,7 @@ fn registered_acceptor(
         root = Some(poller.client.thread_all(id)?);
     }
     let registration_thread = root.as_ref().unwrap_or(thread);
-    let registration = std::iter::once(&registration_thread.message)
+    let registrations: Vec<Value> = std::iter::once(&registration_thread.message)
         .chain(&registration_thread.replies)
         .filter(|m| {
             m.labels.contains_key("herdr.registration")
@@ -419,8 +488,20 @@ fn registered_acceptor(
                 body["by"] == m.by.actor && body["root"] == registration_thread.message.root_id()
             })
         })
-        .next_back();
-    if let Some(body) = registration {
+        .collect();
+    let mut configurations = std::collections::BTreeSet::new();
+    for body in &registrations {
+        configurations.insert((
+            body["acceptor"].as_str().unwrap_or_default().to_owned(),
+            body["independent_review"]
+                .as_str()
+                .is_some_and(|value| !value.is_empty()),
+        ));
+    }
+    if configurations.len() > 1 {
+        bail!("coordination_conflict: multiple run registrations disagree on acceptor or independence");
+    }
+    if let Some(body) = registrations.last() {
         if body["acceptor"] != poller.identity.me.actor
             || !poller
                 .identity
@@ -460,6 +541,7 @@ pub fn publish_manifest(
 ) -> Result<Value> {
     poller.identity.require_write(&["post", "label"])?;
     let thread = poller.client.thread_all(id)?;
+    poller.identity.ensure_channel(&thread.message.channel)?;
     registered_acceptor(poller, &thread.message, &thread)?;
     let mut body: Value = serde_json::from_slice(
         &std::fs::read(path).map_err(|_| anyhow!("cannot read manifest body"))?,
@@ -501,12 +583,22 @@ pub fn publish_manifest(
         Err(error) if error.status == Some(404) => run_post(poller, &request)?,
         Err(error) => return Err(error.into()),
     };
+    let current = !thread.replies.iter().any(|other| {
+        other.id != message.id
+            && other.labels.contains_key("herdr.manifest")
+            && poller
+                .identity
+                .effective_acceptors()
+                .contains(&other.by.principal)
+            && (other.created_at > message.created_at
+                || (other.created_at == message.created_at && other.id > message.id))
+    });
     Ok(
-        json!({"ok":true,"manifest":message.id,"revision":message.revision,"digest":digest,"duplicate":duplicate,"current":true}),
+        json!({"ok":true,"manifest":message.id,"revision":message.revision,"digest":digest,"duplicate":duplicate,"current":current}),
     )
 }
 fn completed_principal(poller: &Poller<'_>, task: &str) -> Result<String> {
-    let mut after = "0".to_owned();
+    let mut after = task.to_owned();
     let mut actor = None;
     for _ in 0..8 {
         let page = poller.client.thread_events(task, &after)?;
@@ -550,15 +642,18 @@ fn supersedes_chain(
     previous: &str,
     actor: &str,
 ) -> bool {
+    let _ = actor;
     let mut cursor = current.to_owned();
     let mut seen = BTreeSet::new();
     while seen.insert(cursor.clone()) {
         if cursor == previous {
             return true;
         }
-        let Some(message) = thread.replies.iter().find(|m| {
-            m.id == cursor && m.by.actor == actor && m.labels.contains_key("herdr.manifest")
-        }) else {
+        let Some(message) = thread
+            .replies
+            .iter()
+            .find(|m| m.id == cursor && m.labels.contains_key("herdr.manifest"))
+        else {
             return false;
         };
         let Ok(body) = serde_json::from_str::<Value>(&message.text) else {
@@ -582,6 +677,17 @@ pub fn accept(
     poller.identity.require_write(&["post", "label"])?;
     let state = poller.snapshot()?;
     let thread = poller.client.thread_all(id)?;
+    poller.identity.ensure_channel(&thread.message.channel)?;
+    let root_id = thread.message.root_id().to_owned();
+    if thread.message.task.is_some()
+        && !thread
+            .message
+            .task
+            .as_ref()
+            .is_some_and(|task| task.state == "completed")
+    {
+        bail!("failed_acceptance: task target is not completed");
+    }
     let registration = registered_acceptor(poller, &thread.message, &thread)?;
     let independent = registration.independent;
     let executor_id = if thread.message.task.is_some() {
@@ -589,33 +695,33 @@ pub fn accept(
     } else {
         registration.entry
     };
-    let executor_message =
-        if let Some(executor) = executor_id.as_deref().filter(|executor| *executor != id) {
-            let message = poller.client.message(executor)?.message;
-            if !message
-                .task
-                .as_ref()
-                .is_some_and(|task| task.state == "completed")
-            {
-                bail!("failed_acceptance: run entry is not completed");
-            }
-            Some(message)
-        } else {
-            None
-        };
-    if !state.gaps.is_empty()
+    if let Some(executor) = executor_id.as_deref().filter(|executor| *executor != id) {
+        let message = poller.client.message(executor)?.message;
+        if !message
+            .task
+            .as_ref()
+            .is_some_and(|task| task.state == "completed")
+        {
+            bail!("failed_acceptance: run entry is not completed");
+        }
+    }
+    if state
+        .gaps
+        .iter()
+        .any(|gap| gap.contains(&root_id) || gap.contains(id))
         || state
             .pending
             .values()
-            .any(|pending| pending.root_id.as_deref() == Some(thread.message.root_id()))
+            .any(|pending| pending.root_id.as_deref() == Some(root_id.as_str()))
     {
-        bail!("coverage_gap: resolve historical gaps and pending routing before acceptance");
+        bail!("coverage_gap: target thread has unresolved routing or historical gaps");
     }
     let resolved = poller.client.thread_all(manifest_id)?;
     let manifest = std::iter::once(&resolved.message)
         .chain(&resolved.replies)
         .find(|m| m.id == manifest_id)
         .ok_or_else(|| anyhow!("acceptance_conflict: manifest message missing"))?;
+    poller.identity.ensure_channel(&manifest.channel)?;
     if manifest.root_id() != thread.message.root_id()
         || !manifest.labels.contains_key("herdr.manifest")
         || manifest.by.actor != poller.identity.me.actor
@@ -711,37 +817,47 @@ pub fn accept(
         if verdict["verdict"] != "approve" {
             bail!("failed_acceptance: review verdict is not approve");
         }
+        if verdict
+            .get("manifest")
+            .and_then(Value::as_str)
+            .is_some_and(|value| value != manifest_id)
+            || verdict
+                .get("digest")
+                .and_then(Value::as_str)
+                .is_some_and(|value| value != digest)
+        {
+            bail!("failed_acceptance: review verdict is bound to a different manifest or digest");
+        }
         let review_principal = completed_principal(poller, review_id)?;
-        let executor = executor_message
-            .as_ref()
-            .unwrap_or(&thread.message)
-            .task
-            .as_ref()
-            .and_then(|task| task.result.as_deref())
-            .and_then(|result| serde_json::from_str::<Value>(result).ok())
-            .and_then(|value| {
-                value["by"]
-                    .as_str()
-                    .map(|actor| actor.split('+').next().unwrap_or_default().to_owned())
-            });
-        let executor = match executor.filter(|_| thread.message.task.is_some()) {
-            Some(value) => value,
-            None => completed_principal(
-                poller,
-                executor_id.as_deref().ok_or_else(|| {
-                    anyhow!("independent_review_required: no executor task registered")
-                })?,
-            )?,
-        };
+        let executor = completed_principal(
+            poller,
+            executor_id.as_deref().ok_or_else(|| {
+                anyhow!("independent_review_required: no executor task registered")
+            })?,
+        )?;
         if independent && review_principal == executor {
             bail!("independent_review_required: different profiles of the same principal are not independent");
         }
         reviewer = json!({"task":review_id,"principal":review_principal});
     }
-    let mut existing_receipt = None;
-    for receipt in thread.replies.iter().filter(|m| {
-        m.labels.contains_key("herdr.acceptance") && m.by.actor == poller.identity.me.actor
+    if thread.replies.iter().any(|other| {
+        other.id != manifest_id
+            && other.labels.contains_key("herdr.manifest")
+            && poller
+                .identity
+                .effective_acceptors()
+                .contains(&other.by.principal)
+            && (other.created_at > manifest.created_at
+                || (other.created_at == manifest.created_at && other.id > manifest.id))
     }) {
+        bail!("acceptance_conflict: a newer authorized manifest exists");
+    }
+    let mut existing_receipt = None;
+    for receipt in thread
+        .replies
+        .iter()
+        .filter(|m| m.labels.contains_key("herdr.acceptance"))
+    {
         let prior: Value = serde_json::from_str(&receipt.text)
             .map_err(|_| anyhow!("acceptance_conflict: malformed prior acceptance"))?;
         if prior["manifest"] == manifest_id {
@@ -830,11 +946,41 @@ fn verify_adoption_for_accept(poller: &Poller<'_>, message: &Message) -> Result<
         .find(|m| m.id == manifest_id && m.by.principal == task.owner)
         .ok_or_else(|| anyhow!("pending_adoption: unauthorized adoption manifest"))?;
     let body: Value = serde_json::from_str(&manifest.text)?;
-    if !body["branches"]
-        .as_object()
-        .is_some_and(|entries| entries.values().any(|id| id == &json!(message.id)))
+    let (plan_digest, branches) = if body.get("plans").is_some() {
+        let plan = message
+            .labels
+            .get("herdr.plan")
+            .map(String::as_str)
+            .or_else(|| body["plan"].as_str())
+            .ok_or_else(|| anyhow!("pending_adoption: child has no plan"))?;
+        adoption_plan(&body, plan)?
+    } else {
+        let digest = body["digest"]
+            .as_str()
+            .ok_or_else(|| anyhow!("pending_adoption: plan digest is missing"))?
+            .to_owned();
+        let branches = body["branches"]
+            .as_object()
+            .ok_or_else(|| anyhow!("pending_adoption: plan branches are missing"))?
+            .iter()
+            .filter_map(|(key, id)| id.as_str().map(|id| (key.clone(), id.to_owned())))
+            .collect();
+        (digest, branches)
+    };
+    let parent_matches = if body.get("plans").is_some() {
+        body["parent"] == *parent_id
+    } else {
+        body["parent"].is_null() || body["parent"] == *parent_id
+    };
+    if !parent_matches
+        || !branches.values().any(|id| id == &message.id)
         || body["parent_epoch"].as_u64() != Some(task.epoch)
         || body["digest"] != result["digest"]
+        || result["by"] != manifest.by.actor
+        || message
+            .labels
+            .get("herdr.digest")
+            .is_some_and(|digest| *digest != plan_digest)
     {
         bail!("pending_adoption: replacement missing from fixed parent result");
     }
@@ -844,11 +990,17 @@ pub fn show(poller: &Poller<'_>, reference: &str) -> Result<Value> {
     let state = poller.snapshot()?;
     let (id, _) = crate::inbox::resolve_ref(&state, reference)?;
     let thread = match poller.client.thread_all(&id) {
-        Ok(thread) => thread,
+        Ok(thread) => {
+            poller.identity.ensure_channel(&thread.message.channel)?;
+            thread
+        }
         Err(_) => {
+            if let Some(message) = state.messages.get(&id) {
+                poller.identity.ensure_channel(&message.channel)?;
+            }
             return Ok(
                 json!({"ok":true,"source":"cache","stale":true,"observed_at":state.progress.and_then(|p| p.last_observed_at),"message":state.messages.get(&id),"task":state.tasks.get(&id),"acceptance":state.acceptances.get(&id)}),
-            )
+            );
         }
     };
     let receipts: Vec<_> = thread

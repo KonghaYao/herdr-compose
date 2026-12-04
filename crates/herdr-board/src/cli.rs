@@ -334,6 +334,16 @@ pub fn execute(cli: &Cli) -> std::result::Result<Value, CliError> {
                 }
             }
         }
+        Command::Down => match resolve(cli) {
+            Ok(context) => {
+                let poller = crate::poll::Poller::new(&context.identity, &context.client)
+                    .map_err(CliError::from_error)?;
+                let mut value = crate::core::down(&poller).map_err(CliError::from_error)?;
+                redact(&mut value, &context.token);
+                Ok(value)
+            }
+            Err(_) => cached_down(cli).map_err(CliError::from_error),
+        },
         Command::Next { .. }
         | Command::Inbox { .. }
         | Command::Read { .. }
@@ -348,8 +358,7 @@ pub fn execute(cli: &Cli) -> std::result::Result<Value, CliError> {
         | Command::Run { .. }
         | Command::Manifest { .. }
         | Command::Accept { .. }
-        | Command::Up { .. }
-        | Command::Down => {
+        | Command::Up { .. } => {
             let context = resolve(cli).map_err(CliError::from_error)?;
             let poller = crate::poll::Poller::new(&context.identity, &context.client)
                 .map_err(CliError::from_error)?;
@@ -443,7 +452,6 @@ pub fn execute(cli: &Cli) -> std::result::Result<Value, CliError> {
                 } => crate::handoff::accept(&poller, id, manifest, digest, op.as_deref()),
                 Command::Show { r#ref } => crate::handoff::show(&poller, r#ref),
                 Command::Up { dry_run } => crate::core::up(&poller, *dry_run),
-                Command::Down => crate::core::down(&poller),
                 _ => Err(anyhow::anyhow!("unsupported command dispatch")),
             };
             match result {
@@ -460,6 +468,49 @@ pub fn execute(cli: &Cli) -> std::result::Result<Value, CliError> {
         }
     }
 }
+fn cached_down(cli: &Cli) -> Result<Value> {
+    use sha2::{Digest, Sha256};
+    let manifest = Manifest::load(&config::absolute(
+        cli.file
+            .as_deref()
+            .unwrap_or(std::path::Path::new("herdr-board.yml")),
+    )?)?;
+    let (agent, agent_config) = manifest.select_agent(cli.agent.as_deref())?;
+    let connections = Connections::load(&match &cli.connections {
+        Some(path) => path.clone(),
+        None => config::default_connections()?,
+    })?;
+    let connection = connections.get(&manifest.board.connection)?;
+    let dir = match &cli.state_dir {
+        Some(path) => config::absolute(path)?,
+        None => config::default_state_dir()?,
+    };
+    let digest = hex::encode(Sha256::digest(
+        connection.url.trim_end_matches('/').as_bytes(),
+    ));
+    let store = StateStore::open(
+        dir.join(&manifest.name)
+            .join(&digest[..12])
+            .join(format!("{agent}.json")),
+    )?;
+    let state = store.load_local()?.ok_or_else(|| {
+        anyhow::anyhow!("no cached state; run ps while Board is reachable before down")
+    })?;
+    let expected = config::Scope {
+        board_url: connection.url.trim_end_matches('/').into(),
+        team: manifest.name,
+        channel: manifest.board.channel,
+        allowed_owners: manifest.board.allowed_owners,
+        acceptors: manifest.board.acceptors,
+        agent,
+        profile: agent_config.profile,
+        accepts: agent_config.accepts,
+        ..state.scope.clone()
+    };
+    state.check_scope(&expected, &state.actor)?;
+    crate::core::down_cached(&store, &expected, &state.actor)
+}
+
 fn cached_ack(cli: &Cli, reference: &str, revision: Option<i64>) -> Result<Value> {
     use sha2::{Digest, Sha256};
     let manifest = Manifest::load(&config::absolute(

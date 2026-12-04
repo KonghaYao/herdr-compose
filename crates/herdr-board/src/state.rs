@@ -371,6 +371,18 @@ impl StateStore {
                 && old.scope.channel == scope.channel
             {
                 state.acks = old.acks;
+                state.messages = old.messages;
+                state.tasks = old.tasks;
+                state.attempts = old.attempts;
+                state.waits = old.waits;
+                state.handoffs = old.handoffs;
+                state.acceptances = old.acceptances;
+                state.managed_terminals = old.managed_terminals;
+                state.operations = old.operations;
+                state.authorizations = old.authorizations;
+                state.stopped_epoch = old.stopped_epoch;
+                state.last_seq = old.last_seq;
+                state.audit = old.audit;
             }
         }
         state.gaps.push(format!(
