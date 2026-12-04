@@ -72,13 +72,13 @@ jobs:
           tar -czf "${board_archive}" -C dist herdr-board
           rm -f dist/herdr-compose dist/herdr-board
           if command -v sha256sum >/dev/null 2>&1; then
-            sha256sum "${compose_archive}" > "${compose_archive}.sha256"
-            sha256sum "${board_archive}" > "${board_archive}.sha256"
-            sha256sum "${compose_archive}" "${board_archive}" > "dist/SHA256SUMS-${TARGET}"
+            sha256sum "${compose_archive}" | sed 's#^dist/##' > "${compose_archive}.sha256"
+            sha256sum "${board_archive}" | sed 's#^dist/##' > "${board_archive}.sha256"
+            sha256sum "${compose_archive}" "${board_archive}" | sed 's#^dist/##' > "dist/SHA256SUMS-${TARGET}"
           else
-            shasum -a 256 "${compose_archive}" > "${compose_archive}.sha256"
-            shasum -a 256 "${board_archive}" > "${board_archive}.sha256"
-            shasum -a 256 "${compose_archive}" "${board_archive}" > "dist/SHA256SUMS-${TARGET}"
+            shasum -a 256 "${compose_archive}" | sed 's#^dist/##' > "${compose_archive}.sha256"
+            shasum -a 256 "${board_archive}" | sed 's#^dist/##' > "${board_archive}.sha256"
+            shasum -a 256 "${compose_archive}" "${board_archive}" | sed 's#^dist/##' > "dist/SHA256SUMS-${TARGET}"
           fi
         env:
           TARGET: ${{ matrix.target }}
