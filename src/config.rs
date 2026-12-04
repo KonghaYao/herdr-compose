@@ -550,10 +550,7 @@ mod tests {
             let b = &cfg.nodes["box-b"];
             assert_eq!(b.ports.as_ref().unwrap()[0].local, 18082);
             assert_eq!(b.ports.as_ref().unwrap()[0].remote, 8081);
-            assert_eq!(
-                b.env.as_ref().unwrap()["PERI_SANDBOX_NODE_ID"],
-                "box-b"
-            );
+            assert_eq!(b.env.as_ref().unwrap()["PERI_SANDBOX_NODE_ID"], "box-b");
         }
     }
 
