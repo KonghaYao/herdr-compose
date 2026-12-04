@@ -1,4 +1,5 @@
 pub mod artifact;
+pub mod board_entry;
 pub mod config;
 pub mod core;
 pub mod desktop;

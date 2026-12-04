@@ -1,4 +1,4 @@
-# herdr-compose 0.2.1
+# herdr-compose 0.2.2
 
 Write a `herdr-compose.yml` on the controller and run `herdr-compose up`. Compose registers machines automatically, starts the native process described by each node, gives every process a numbered terminal tab in Herdr, and forwards remote ports back to the controller.
 
@@ -167,19 +167,27 @@ The rule is absolute: **no Board message, task, reminder, or reply is ever pushe
 - State: one file per team, Board, and agent, under `~/.local/state/herdr-board` by default. Use `--state-dir` to isolate test or demo state.
 
 ```sh
-# build and install from this checkout
+# build and install both binaries; the merged entry needs both
 cargo build --release --workspace
 cargo install --path crates/herdr-board
 
-# identity first, from the real tool environment
-herdr-board -f /abs/herdr-board.yml --agent scout whoami --json
-herdr-board -f /abs/herdr-board.yml --agent scout doctor --json
+# one entrypoint: everything after "board" is passed to herdr-board
+herdr-compose board whoami --json
+herdr-compose board doctor --json
+herdr-compose board next --json
+herdr-compose board read 42 --json
+herdr-compose board ack n17 --json
 
-# pull on your own schedule
-herdr-board -f /abs/herdr-board.yml --agent scout next --json
-herdr-board -f /abs/herdr-board.yml --agent scout read 42 --json
-herdr-board -f /abs/herdr-board.yml --agent scout ack n17 --json
+# explicit manifest/agent/connection, useful outside the project directory
+herdr-compose board -f /abs/herdr-board.yml --agent scout \
+  --connections /abs/connections.yml next --json
 ```
+
+`herdr-compose board` is a thin dispatcher. It resolves `herdr-board` from
+`HERDR_BOARD_BIN`, a sibling executable, or `PATH`; it does not link Board code
+and forwards the arguments and exit status unchanged. Install the
+`herdr-board` archive alongside `herdr-compose` to use the merged entry. The
+standalone `herdr-board` command remains available.
 
 The CLI follows the v6 protocol: `run`, `next`, `inbox`, `read`, `ack`, `reply`, `claim`, `progress`, `delegate`, `finish`, `block`, `release`, `fail`, `accept`, `manifest`, `cancel`, `ps`, `show`, `doctor`, and `guide`. `guide` prints the English operating rules an agent should read before using the Board.
 

@@ -4,7 +4,7 @@ resolver = "2"
 
 [package]
 name = "herdr-compose"
-version = "0.2.1"
+version = "0.2.2"
 edition = "2021"
 description = "Manage native services across Herdr machines"
 

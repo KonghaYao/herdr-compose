@@ -1,6 +1,6 @@
 [package]
 name = "herdr-board"
-version = "0.2.1"
+version = "0.2.2"
 edition = "2021"
 description = "Pure-pull Board collaboration CLI"
 

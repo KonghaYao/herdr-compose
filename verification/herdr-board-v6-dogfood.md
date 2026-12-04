@@ -1,6 +1,6 @@
 # herdr-board v6 · 实机 dogfood 记录
 
-2026-12-04 · macOS arm64 · `herdr-board 0.2.1` · Board `0.60.0`（`vb serve`，127.0.0.1:4200）· `hc 0.1.23`
+2026-12-04 · macOS arm64 · `herdr-board 0.2.2` · Board `0.60.0`（`vb serve`，127.0.0.1:4200）· `hc 0.1.23`
 
 本记录只覆盖已实际执行的路径。所有 Board 请求都由 `herdr-board` 自己的 HTTP 客户端发出；没有使用控制端转发，也没有向任何 TUI 输入文字。dogfood 的 scout、builder、critic 是三个独立子代理，各自使用独立的 agent/profile 和状态目录。
 
@@ -80,3 +80,10 @@ v0.2.0 发布后，独立验证代理在真实 Board 契约与 mock/探针上确
 - Compose 测试夹具写入后显式 sync/drop，修复 CI 的 `Text file busy` 波动。
 
 v0.2.1 离线测试：herdr-board 129 项通过（1 项 live hc ignored）、herdr-compose 69 项通过；fmt/clippy 通过。
+
+## v0.2.2：统一入口
+
+- 新增 `herdr-compose board <herdr-board 子命令>` 薄分发入口。它只查找并 exec 同目录/PATH 下的 `herdr-board`，参数与退出码原样透传，不把 Board 代码链接进 Compose。
+- `HERDR_BOARD_BIN` 可显式指定可执行文件；两者未同时安装时给出可操作的错误。
+- 修复 `ps` 在 Board ready 结果为空但 cursor 非空时误报 `ready_truncated:true`；改为 21 条探针判断。
+- 同一入口下继续完成两个 subagent 的 Board 联动：scout 创建/委派，builder 发现/认领/完成/回复，scout 读取并 ack。
