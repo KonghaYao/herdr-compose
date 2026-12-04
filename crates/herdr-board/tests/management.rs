@@ -1346,12 +1346,12 @@ fn ps_prefers_board_ready_tasks_and_falls_back_to_cache_on_failure() {
             assert!(request.path.contains("/tasks?"));
             assert!(request.path.contains("channel=team"));
             assert!(request.path.contains("state=ready"));
-            assert!(request.path.contains("limit=20"));
+            assert!(request.path.contains("limit=21"));
             match mode {
-                0 => Reply::json(200, json!({"tasks":[],"cursor":null})),
+                0 => Reply::json(200, json!({"tasks":[],"cursor":"head"})),
                 1 => Reply::json(
                     200,
-                    json!({"tasks":[{"message":board_task,"replies":0,"last":null}],"cursor":null}),
+                    json!({"tasks":[{"message":board_task,"replies":0,"last":null}],"cursor":"head"}),
                 ),
                 _ => Reply::json(503, json!({"error":{"code":"unavailable"}})),
             }
@@ -1415,6 +1415,7 @@ fn ps_prefers_board_ready_tasks_and_falls_back_to_cache_on_failure() {
         assert_eq!(value["ready_task_ids"], json!(expected_ids), "{name}");
         assert_eq!(value["task_source"], expected_source, "{name}");
         assert_eq!(value["tasks_freshness"], expected_freshness, "{name}");
+        assert_eq!(value["ready_truncated"], false, "{name}");
         server.finish();
     }
 }

@@ -710,7 +710,7 @@ fn local_observation(cli: &Cli, cancel: Option<&str>) -> Result<Value> {
     cached_ready_ids.truncate(20);
     let (ready_count, mut ready_ids, mut ready_truncated, task_source, tasks_freshness) =
         match client.as_ref() {
-            Some(client) => match client.tasks(&expected.channel, "ready", None, 20) {
+            Some(client) => match client.tasks(&expected.channel, "ready", None, 21) {
                 Ok(page) => {
                     let mut ids: Vec<String> = page
                         .tasks
@@ -720,7 +720,7 @@ fn local_observation(cli: &Cli, cancel: Option<&str>) -> Result<Value> {
                     ids.sort();
                     ids.dedup();
                     let count = ids.len();
-                    let truncated = page.cursor.is_some();
+                    let truncated = count > 20;
                     ids.truncate(20);
                     (count, ids, truncated, "board", "fresh")
                 }
