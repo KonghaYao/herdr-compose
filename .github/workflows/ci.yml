@@ -32,11 +32,11 @@ jobs:
       - name: Business crates stay independent
         run: |
           set -eu
-          if cargo tree -p herdr-compose --edges normal | grep -q 'herdr-board'; then
+          if cargo tree -p herdr-compose --edges normal | grep -q 'herdr-board v'; then
             echo "herdr-compose must not depend on herdr-board" >&2
             exit 1
           fi
-          if cargo tree -p herdr-board --edges normal | grep -q 'herdr-compose'; then
+          if cargo tree -p herdr-board --edges normal | grep -q 'herdr-compose v'; then
             echo "herdr-board must not depend on herdr-compose" >&2
             exit 1
           fi
