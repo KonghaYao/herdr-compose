@@ -1,0 +1,21 @@
+[package]
+name = "herdr-board"
+version = "0.2.0"
+edition = "2021"
+description = "Pure-pull Board collaboration CLI"
+
+[dependencies]
+anyhow = "1"
+clap = { version = "4", features = ["derive", "env"] }
+hex = "0.4"
+libc = "0.2"
+rand = "0.8"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+serde_yaml = "0.9"
+sha2 = "0.10"
+time = { version = "0.3", features = ["formatting", "parsing"] }
+ureq = { version = "3", features = ["rustls"] }
+
+[dev-dependencies]
+tempfile = "3"

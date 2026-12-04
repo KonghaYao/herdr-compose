@@ -9,7 +9,16 @@ linux-arm64 = { asset_pattern = "herdr-compose-{{ version }}-aarch64-unknown-lin
 macos-arm64 = { asset_pattern = "herdr-compose-{{ version }}-aarch64-apple-darwin.tar.gz" }
 
 [tasks.build]
-run = "cargo build --release"
+run = "cargo build --release --workspace"
 
 [tasks.test]
-run = "cargo test"
+run = "cargo test --workspace"
+
+[tasks.compose]
+run = "cargo run -p herdr-compose --"
+
+[tasks.board]
+run = "cargo run -p herdr-board --"
+
+[tasks.check]
+run = "cargo fmt --all --check && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace"

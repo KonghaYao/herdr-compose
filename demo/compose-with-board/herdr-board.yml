@@ -1,0 +1,35 @@
+version: 1
+name: peri-lab
+board:
+  mode: external
+  connection: team-board
+  channel: peri-lab
+  allowed_owners: ["local:user:alice", "local:user:bob"]
+  acceptors: ["local:user:bob"]
+  lease_seconds: 300
+  progress_seconds: 180
+  hard_seconds: 3600
+poll:
+  interval: 2s
+  default_wait: 0s
+  max_wait: 30s
+  page_limit: 100
+agents:
+  scout:
+    machine: lab-a
+    profile: peri-lab-scout
+    command: ["/opt/tools/claude"]
+    cwd: /srv/work/scout
+    accepts: [investigate]
+  builder:
+    machine: lab-b
+    profile: peri-lab-builder
+    command: ["/opt/tools/codex"]
+    cwd: /srv/work/builder
+    accepts: [implement]
+  critic:
+    machine: lab-b
+    profile: peri-lab-critic
+    command: ["/opt/tools/peri"]
+    cwd: /srv/work/critic
+    accepts: [verify, review]

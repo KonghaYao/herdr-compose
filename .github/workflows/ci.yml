@@ -24,6 +24,19 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
 
-      - run: cargo fmt --check
-      - run: cargo clippy --all-targets -- -D warnings
-      - run: cargo test --locked
+      - run: cargo fmt --all --check
+      - run: cargo clippy --workspace --all-targets -- -D warnings
+      - run: cargo test --workspace --locked
+      - run: cargo test -p herdr-compose --locked
+      - run: cargo test -p herdr-board --locked
+      - name: Business crates stay independent
+        run: |
+          set -eu
+          if cargo tree -p herdr-compose --edges normal | grep -q 'herdr-board'; then
+            echo "herdr-compose must not depend on herdr-board" >&2
+            exit 1
+          fi
+          if cargo tree -p herdr-board --edges normal | grep -q 'herdr-compose'; then
+            echo "herdr-board must not depend on herdr-compose" >&2
+            exit 1
+          fi

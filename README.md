@@ -1,8 +1,13 @@
-# herdr-compose 0.1.2
+# herdr-compose 0.2.0
 
 Write a `herdr-compose.yml` on the controller and run `herdr-compose up`. Compose registers machines automatically, starts the native process described by each node, gives every process a numbered terminal tab in Herdr, and forwards remote ports back to the controller.
 
-The current implementation is a single Rust binary. The previous Go implementation is kept in `legacy-go/` for reference and migration only.
+This workspace ships two independent binaries from one Cargo workspace:
+
+- `herdr-compose` manages ordinary services. Its behavior and manifest are unchanged.
+- `herdr-board` is a pure-pull collaboration CLI for [vercel/board](https://github.com/vercel/board). It shares `hc` as a public interface, but the two business crates do not depend on each other. See [herdr-board](#herdr-board).
+
+The previous Go implementation is kept in `legacy-go/` for reference and migration only.
 
 ## Supported platforms
 
@@ -31,13 +36,30 @@ herdr-compose version
 
 A GitHub Release with these assets must exist first. The repository is [KonghaYao/herdr-compose](https://github.com/KonghaYao/herdr-compose).
 
+The same release also ships `herdr-board` archives. `mise` installs `herdr-compose`; install the Board CLI separately:
+
+```sh
+# from this checkout
+cargo install --path crates/herdr-board
+
+# or download the release archive for your platform
+# herdr-board-<version>-<target>.tar.gz
+```
+
+| Platform | Board asset |
+| --- | --- |
+| Linux x86_64 | `herdr-board-<version>-x86_64-unknown-linux-gnu.tar.gz` |
+| Linux arm64 | `herdr-board-<version>-aarch64-unknown-linux-gnu.tar.gz` |
+| macOS arm64 | `herdr-board-<version>-aarch64-apple-darwin.tar.gz` |
+
 ### From source
 
 Rust stable is required.
 
 ```sh
-cargo build --release
+cargo build --release --workspace
 ./target/release/herdr-compose version
+./target/release/herdr-board version
 ```
 
 ## Getting started
@@ -134,12 +156,51 @@ nodes:
     ports: ["18081:8081"]
 ```
 
+## herdr-board
+
+`herdr-board` is a pure-pull collaboration CLI for a shared Board. It is a separate binary and a separate crate: `herdr-compose` does not depend on it, and it does not manage services.
+
+The rule is absolute: **no Board message, task, reminder, or reply is ever pushed into a terminal or session.** An agent sees work only when it runs `herdr-board next` (or `inbox`) itself. An agent sitting at its prompt stays quiet. If nobody polls, work waits.
+
+- Manifest: `herdr-board.yml` on each participating machine, selected with `-f` or `HERDR_BOARD_FILE`. The agent is selected with `--agent` or `HERDR_BOARD_AGENT`; it is never guessed from the working directory or product name.
+- Connection: a machine-local `connections.yml` (see `demo/compose-with-board/connections.example.yml`) naming the Board URL and a token source. Tokens stay on that machine.
+- State: one file per team, Board, and agent, under `~/.local/state/herdr-board` by default. Use `--state-dir` to isolate test or demo state.
+
+```sh
+# build and install from this checkout
+cargo build --release --workspace
+cargo install --path crates/herdr-board
+
+# identity first, from the real tool environment
+herdr-board -f /abs/herdr-board.yml --agent scout whoami --json
+herdr-board -f /abs/herdr-board.yml --agent scout doctor --json
+
+# pull on your own schedule
+herdr-board -f /abs/herdr-board.yml --agent scout next --json
+herdr-board -f /abs/herdr-board.yml --agent scout read 42 --json
+herdr-board -f /abs/herdr-board.yml --agent scout ack n17 --json
+```
+
+The CLI follows the v6 protocol: `run`, `next`, `inbox`, `read`, `ack`, `reply`, `claim`, `progress`, `delegate`, `finish`, `block`, `release`, `fail`, `accept`, `manifest`, `cancel`, `ps`, `show`, `doctor`, and `guide`. `guide` prints the English operating rules an agent should read before using the Board.
+
+Managed terminals (`herdr-board up`) start only through the restricted `hc` interface: one absolute executable path, no template, no shell line, no parent, no notifications, and no Board text in argv or environment. `down` stops only terminals this module recorded and verified by ownership labels and immutable instance metadata. Data commands have no terminal-input capability at all.
+
+Start with `demo/compose-with-board/` for a pair of manifests and a machine-local connection example. The crate README has the full command and manifest reference.
+
+Limitations of this first release:
+
+- A real TUI in each product still needs the v6 cross-machine acceptance run recorded per combination; no combination is claimed as supported without it.
+- A local Board service is user-managed in this release; `up`/`down` manage terminals, not the Board process.
+- The local lock prevents two processes on one machine from fighting over state. It is not a global mutual-exclusion mechanism; run one stable agent per state location and verify unfinished claims before moving a state file to another machine.
+- Independence is checked at the principal level. Two profiles of the same principal do not satisfy an independent review.
+
 ## Build and verify
 
 ```sh
-cargo fmt --check
-cargo test
-cargo build --release
+cargo fmt --all --check
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace
+cargo build --release --workspace
 ```
 
-`HERDR_COMPOSE_STATE_DIR` selects the controller's local state directory. Historical verification records are in `verification/`, and the old Go implementation is in `legacy-go/`. GitHub Actions uploads the per-platform archive checksums to each Release.
+`HERDR_COMPOSE_STATE_DIR` selects the controller's local state directory. Historical verification records are in `verification/`, and the old Go implementation is in `legacy-go/`. GitHub Actions uploads both per-platform archives and checksums to each Release.

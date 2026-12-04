@@ -42,9 +42,9 @@ jobs:
         run: |
           set -eu
           if [ "${{ matrix.cross }}" = "true" ]; then
-            cross build --release --locked --target "${TARGET}"
+            cross build --release --locked --workspace --target "${TARGET}"
           else
-            cargo build --release --locked --target "${TARGET}"
+            cargo build --release --locked --workspace --target "${TARGET}"
           fi
         env:
           TARGET: ${{ matrix.target }}
@@ -53,14 +53,24 @@ jobs:
         run: |
           set -eu
           version="${GITHUB_REF_NAME#v}"
+          compose_version="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n1)"
+          board_version="$(sed -n 's/^version = "\(.*\)"/\1/p' crates/herdr-board/Cargo.toml | head -n1)"
+          if [ "${compose_version}" != "${version}" ] || [ "${board_version}" != "${version}" ]; then
+            echo "tag ${version} does not match compose ${compose_version} and board ${board_version}" >&2
+            exit 1
+          fi
           mkdir -p dist
           cp "target/${TARGET}/release/herdr-compose" dist/herdr-compose
-          archive="dist/herdr-compose-${version}-${TARGET}.tar.gz"
-          tar -czf "${archive}" -C dist herdr-compose
+          compose_archive="dist/herdr-compose-${version}-${TARGET}.tar.gz"
+          tar -czf "${compose_archive}" -C dist herdr-compose
+          cp "target/${TARGET}/release/herdr-board" dist/herdr-board
+          board_archive="dist/herdr-board-${version}-${TARGET}.tar.gz"
+          tar -czf "${board_archive}" -C dist herdr-board
+          rm -f dist/herdr-compose dist/herdr-board
           if command -v sha256sum >/dev/null 2>&1; then
-            sha256sum "${archive}" > "${archive}.sha256"
+            sha256sum "${compose_archive}" "${board_archive}" > "dist/SHA256SUMS-${TARGET}"
           else
-            shasum -a 256 "${archive}" > "${archive}.sha256"
+            shasum -a 256 "${compose_archive}" "${board_archive}" > "dist/SHA256SUMS-${TARGET}"
           fi
         env:
           TARGET: ${{ matrix.target }}

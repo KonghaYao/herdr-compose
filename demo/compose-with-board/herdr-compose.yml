@@ -1,0 +1,11 @@
+version: 1
+name: peri-lab
+nodes:
+  lab-a:
+    ssh: kk@lab-a.example
+    command: ["/opt/tools/sandbox-service", "--addr", "0.0.0.0:8081"]
+    ports: ["18081:8081"]
+  lab-b:
+    ssh: ops@lab-b.example
+    command: ["/srv/tools/sandbox-service", "--addr", "0.0.0.0:8081"]
+    ports: ["18082:8081"]

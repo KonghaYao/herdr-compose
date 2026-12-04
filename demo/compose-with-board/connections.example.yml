@@ -1,0 +1,7 @@
+version: 1
+connections:
+  team-board:
+    # A shared hosted Board, or a local `vb serve` URL.
+    url: https://board.example.com/api/board
+    token_env: HERDR_BOARD_TOKEN
+    timeout: 10s
